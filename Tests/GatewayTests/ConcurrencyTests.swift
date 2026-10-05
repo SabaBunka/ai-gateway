@@ -1,0 +1,118 @@
+import Foundation
+import GatewayClient
+import GatewayCore
+import GatewayProtocol
+import GatewayTransport
+import XCTest
+
+private actor TestBackend: GatewayBackend {
+  var active = 0
+  var maximumActive = 0
+  var histories: [[GatewayMessage]] = []
+  func providers() async throws -> [GatewayProvider] {
+    [.init(id: "test", name: "テスト", configured: true)]
+  }
+  func generate(_ request: GatewayGeneration, delta: @escaping DeltaHandler) async throws
+    -> GatewayCompletion
+  {
+    active += 1
+    maximumActive = max(maximumActive, active)
+    histories.append(request.messages)
+    defer { active -= 1 }
+    let text = request.messages.last!.text
+    for character in text {
+      try await Task.sleep(for: .milliseconds(30))
+      try await delta(String(character))
+    }
+    return .init(text: text, provider: "test", authentication: "テスト", model: "test")
+  }
+}
+
+final class ConcurrencyTests: XCTestCase {
+  private func start() async throws -> (
+    TestBackend, GatewayClient, GatewayClient, Task<Void, Error>, String
+  ) {
+    let directory = "/private/tmp/ag-test-\(UUID().uuidString)"
+    let path = directory + "/gateway.sock"
+    let backend = TestBackend()
+    let server = GatewayServer(backend: backend)
+    let task = Task { try await server.run(socketPath: path) }
+    for _ in 0..<100 {
+      if (try? GatewayPaths.validateSocket(path)) != nil { break }
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    let one = GatewayClient(socketPath: path, clientName: "one")
+    let two = GatewayClient(socketPath: path, clientName: "two")
+    _ = try await one.providers()
+    addTeardownBlock {
+      await one.disconnect()
+      await two.disconnect()
+      task.cancel()
+      _ = try? await task.value
+      try? FileManager.default.removeItem(atPath: directory)
+    }
+    return (backend, one, two, task, path)
+  }
+
+  func test同一接続と複数クライアントの要求が同時成功する() async throws {
+    let (backend, one, two, _, _) = try await start()
+    let request = GatewayGeneration(provider: "test", messages: [.init(role: "user", text: "並行処理")])
+    async let a = one.generate(request)
+    async let b = one.generate(request)
+    async let c = two.generate(request)
+    let results = try await [a, b, c]
+    XCTAssertEqual(results.map(\.text), ["並行処理", "並行処理", "並行処理"])
+    let maximum = await backend.maximumActive
+    XCTAssertEqual(maximum, 3)
+  }
+
+  func test個別cancelで別要求を中断しない() async throws {
+    let (_, one, _, _, _) = try await start()
+    let long = Task {
+      try await one.generate(
+        .init(
+          provider: "test",
+          messages: [.init(role: "user", text: String(repeating: "長", count: 100))]))
+    }
+    try await Task.sleep(for: .milliseconds(50))
+    async let short = one.generate(
+      .init(provider: "test", messages: [.init(role: "user", text: "短")]))
+    long.cancel()
+    do {
+      _ = try await long.value
+      XCTFail("キャンセルされること")
+    } catch { XCTAssertEqual((error as? GatewayError)?.kind, "cancelled") }
+    let result = try await short
+    XCTAssertEqual(result.text, "短")
+  }
+
+  func test同一会話の重複だけを拒否し履歴を他会話へ混ぜない() async throws {
+    let (backend, one, _, _, _) = try await start()
+    let id = try await one.createConversation()
+    let request = GatewayGeneration(
+      provider: "test", messages: [.init(role: "user", text: "会話")], conversationID: id)
+    let first = Task { try await one.generate(request) }
+    try await Task.sleep(for: .milliseconds(15))
+    do {
+      _ = try await one.generate(request)
+      XCTFail("重複を拒否すること")
+    } catch { XCTAssertEqual((error as? GatewayError)?.kind, "conversation_busy") }
+    _ = try await first.value
+    _ = try await one.generate(request)
+    let other = try await one.createConversation()
+    _ = try await one.generate(
+      .init(provider: "test", messages: [.init(role: "user", text: "別")], conversationID: other))
+    let histories = await backend.histories
+    XCTAssertEqual(histories.map(\.count), [1, 3, 1])
+  }
+
+  func test他接続の会話を使えない() async throws {
+    let (_, one, two, _, _) = try await start()
+    let id = try await one.createConversation()
+    do {
+      _ = try await two.generate(
+        .init(provider: "test", messages: [.init(role: "user", text: "入力")], conversationID: id))
+      XCTFail("会話の所有者を検証すること")
+    } catch { XCTAssertEqual((error as? GatewayError)?.kind, "conversation_not_found") }
+  }
+}
