@@ -115,4 +115,85 @@ final class ConcurrencyTests: XCTestCase {
       XCTFail("会話の所有者を検証すること")
     } catch { XCTAssertEqual((error as? GatewayError)?.kind, "conversation_not_found") }
   }
+  func test実行中の会話削除で別要求を中断しない() async throws {
+    let (_, one, _, _, _) = try await start()
+    let id = try await one.createConversation()
+    let long = Task {
+      try await one.generate(
+        .init(
+          provider: "test",
+          messages: [.init(role: "user", text: String(repeating: "長", count: 100))],
+          conversationID: id))
+    }
+    try await Task.sleep(for: .milliseconds(50))
+    async let short = one.generate(
+      .init(provider: "test", messages: [.init(role: "user", text: "短")]))
+    try await one.deleteConversation(id)
+    do {
+      _ = try await long.value
+      XCTFail("会話の要求だけ中断すること")
+    } catch { XCTAssertEqual((error as? GatewayError)?.kind, "cancelled") }
+    let result = try await short
+    XCTAssertEqual(result.text, "短")
+    do {
+      _ = try await one.generate(
+        .init(provider: "test", messages: [.init(role: "user", text: "入力")], conversationID: id))
+      XCTFail("削除された会話を拒否すること")
+    } catch { XCTAssertEqual((error as? GatewayError)?.kind, "conversation_not_found") }
+  }
+
+  func test期限切れの後も別要求を開始できる() async throws {
+    let (_, one, _, _, _) = try await start()
+    do {
+      _ = try await one.generate(
+        .init(
+          provider: "test",
+          messages: [.init(role: "user", text: String(repeating: "長", count: 100))],
+          timeoutSeconds: 1))
+      XCTFail("期限切れになること")
+    } catch { XCTAssertEqual((error as? GatewayError)?.kind, "timeout") }
+    let response = try await one.generate(
+      .init(provider: "test", messages: [.init(role: "user", text: "短")]))
+    XCTAssertEqual(response.text, "短")
+  }
+
+  func test切断後は会話が失効し接続を張り直す() async throws {
+    let (_, one, _, _, _) = try await start()
+    let id = try await one.createConversation()
+    await one.disconnect()
+    let providers = try await one.providers()
+    XCTAssertEqual(providers.first?.id, "test")
+    do {
+      _ = try await one.generate(
+        .init(provider: "test", messages: [.init(role: "user", text: "入力")], conversationID: id))
+      XCTFail("以前の会話を拒否すること")
+    } catch { XCTAssertEqual((error as? GatewayError)?.kind, "conversation_not_found") }
+  }
+
+  func testRustクライアントのstream生成() async throws {
+    guard let executable = ProcessInfo.processInfo.environment["AI_GATEWAY_RUST_EXAMPLE"] else {
+      throw XCTSkip("Rust接続例のパスを指定した場合だけ実行します。")
+    }
+    let (_, _, _, _, path) = try await start()
+    let process = Process()
+    let output = Pipe()
+    process.executableURL = URL(fileURLWithPath: executable)
+    process.arguments = ["--socket", path, "test", "日本語"]
+    process.standardOutput = output
+    process.standardError = FileHandle.nullDevice
+    try process.run()
+    for _ in 0..<500 {
+      if !process.isRunning { break }
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    if process.isRunning {
+      process.terminate()
+      XCTFail("Rust接続例が期限内に完了すること")
+    }
+    process.waitUntilExit()
+    let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    XCTAssertEqual(process.terminationStatus, 0)
+    XCTAssertTrue(text.contains("日本語"))
+  }
+
 }

@@ -126,6 +126,7 @@ public final class LineConnection: @unchecked Sendable {
         return self.channel.eventLoop.makeFailedFuture(GatewayError.disconnected)
       }
       guard self.channel.isWritable else {
+        self.channel.close(promise: nil)
         return self.channel.eventLoop.makeFailedFuture(
           GatewayError("overloaded", "送信バッファの上限に達しました。"))
       }

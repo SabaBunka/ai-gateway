@@ -31,7 +31,10 @@ public actor GatewayServer {
     connections[id] = connection
     let session = GatewaySession(backend: backend) { message in try await connection.send(message) }
     do {
-      for try await frame in connection.frames { await session.receive(frame) }
+      for try await frame in connection.frames {
+        await session.receive(frame)
+        if await session.isClosed { break }
+      }
     } catch {}
     await session.close()
     await connection.close()

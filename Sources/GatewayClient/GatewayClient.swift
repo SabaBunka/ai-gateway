@@ -19,9 +19,11 @@ public actor GatewayClient: GatewayAccess {
   private let path: String
   private let name: String
   private var connection: LineConnection?
+  private var transport: LineConnection?
   private var connecting: Task<LineConnection, Error>?
   private var reader: Task<Void, Never>?
   private var pending: [String: Pending] = [:]
+  private var epoch = UUID()
 
   public init(socketPath: String = GatewayPaths.socket, clientName: String) {
     self.path = socketPath
@@ -52,9 +54,11 @@ public actor GatewayClient: GatewayAccess {
   }
 
   public func disconnect() async {
+    epoch = UUID()
     connecting?.cancel()
     connecting = nil
-    let previous = connection
+    let previous = transport
+    transport = nil
     connection = nil
     reader?.cancel()
     reader = nil
@@ -65,8 +69,13 @@ public actor GatewayClient: GatewayAccess {
   private func connected() async throws -> LineConnection {
     if let connection { return connection }
     if let connecting { return try await connecting.value }
+    let token = epoch
     let task = Task<LineConnection, Error> {
       let connection = try await LineConnection.connect(path: path, group: GatewayEventLoops.shared)
+      guard token == epoch, !Task.isCancelled else {
+        await connection.close()
+        throw GatewayError.disconnected
+      }
       install(connection)
       do {
         let result = try await exchange(
@@ -80,29 +89,31 @@ public actor GatewayClient: GatewayAccess {
         }
         return connection
       } catch {
-        await disconnect()
+        await ended(connection)
         throw error
       }
     }
     connecting = task
     do {
       let result = try await task.value
+      guard token == epoch, transport === result else { throw GatewayError.disconnected }
       connection = result
       connecting = nil
       return result
     } catch {
-      connecting = nil
+      if token == epoch { connecting = nil }
       throw GatewayError.sanitized(error)
     }
   }
 
   private func install(_ connection: LineConnection) {
+    transport = connection
     reader = Task { [weak self] in
       do {
         for try await frame in connection.frames {
           try Task.checkCancellation()
           guard let self else { break }
-          await self.receive(frame)
+          await self.receive(frame, from: connection)
         }
       } catch {}
       await self?.ended(connection)
@@ -110,7 +121,8 @@ public actor GatewayClient: GatewayAccess {
   }
 
   private func ended(_ previous: LineConnection) async {
-    if let connection, connection !== previous { return }
+    guard transport === previous else { return }
+    transport = nil
     connection = nil
     failPending()
     await previous.close()
@@ -125,7 +137,8 @@ public actor GatewayClient: GatewayAccess {
     }
   }
 
-  private func receive(_ data: Data) {
+  private func receive(_ data: Data, from source: LineConnection) {
+    guard transport === source else { return }
     guard let message = try? JSONDecoder().decode(RPCMessage.self, from: data),
       message.jsonrpc == "2.0"
     else {

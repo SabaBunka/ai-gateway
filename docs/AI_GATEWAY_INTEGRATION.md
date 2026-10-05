@@ -29,7 +29,7 @@ socketは `/private/tmp/ai-gateway-<uid>/gateway.sock`。`getuid()`の10進表�
 | `generate` | GatewayGeneration | GatewayCompletion。stream時は途中に通知も届く |
 | `cancel` | `{"requestID":"gen-1"}` | `{"accepted":true}`。既に終わった要求はfalse |
 | `conversations.create` | `{}` | `{"conversationID":"opaque-id"}` |
-| `conversations.delete` | `{"conversationID":"opaque-id"}` | `{}`。実行中の会話は削除できない |
+| `conversations.delete` | `{"conversationID":"opaque-id"}` | `{}`。実行中の要求を中止し、後処理後に削除する |
 
 生成要求とイベントの例。
 
@@ -81,4 +81,188 @@ await client.disconnect()
 
 `swift run GatewayExample`で接続状態、`swift run GatewayExample openai こんにちは`でstream生成を確認できる。UI更新はクライアント側でMainActorへ配送する。
 
-導入・サービス管理・Provider別能力・Rust例は後続の実装と同時にこの文書へ追加する。
+## 導入と起動
+
+Gatewayは設定UIと常駐サービスをまとめた`AI Gateway.app`として配布する。外部アプリにProviderのSDK、Codexプロセス、管理XPCの実装を組み込む必要はない。
+
+1. macOS 15以上、Swift 6.2以上で`AI_GATEWAY_CODESIGN_IDENTITY="署名ID" ./Scripts/build-app.sh release`を実行する。開発時は`-`でad-hoc署名も可能。配布時はDeveloper ID署名と必要な公証を行う。
+2. 生成した`AI Gateway.app`を`/Applications`へ置いて起動する。
+3. 「サービスを有効にする」を押す。必要ならシステム設定の「一般 → ログイン項目と機能拡張」でバックグラウンド実行を許可する。登録はユーザー単位で、ログイン時起動と異常終了後の再起動をLaunchAgentが管理する。アプリ本体を終了しても登録済みサービスは継続する。
+4. Gatewayの設定UIでAPIキーを保存、またはChatGPTへログインし、「接続確認・モデル一覧を更新」で確認する。APIキーの保存だけではネットワーク検証を完了しない。設定の有効化・共通モデル・推論レベルは「共有設定を保存」で反映する。
+5. クライアントの`providers.list`を更新し、使用するProviderを選ぶ。Gateway停止時もApple Translation等、Gatewayに依存しない機能は利用できる。
+
+設定UIはbundle identifier `com.ai-gateway.app`で検索して開ける。Swiftなら`NSWorkspace.shared.urlForApplication(withBundleIdentifier:)`と`openApplication`を使う。インストール済みの絶対パスを固定せず、見つからない場合はGatewayのインストールを案内する。クライアントからLaunchAgentを登録したり認証操作を実行したりしない。
+
+socketがない・接続できない場合は`disconnected`として扱い、Gateway設定アプリの起動とサービス許可状態を案内する。Swift SDKは次の要求で接続を張り直す。会話IDは失効するので破棄する。利用者が生成を再実行するまでは自動再送しない。モデル一覧はGatewayのプロセス内キャッシュで、起動時に各Providerを並行検出する。起動直後や接続更新中は未取得のことがあるため、一覧と接続状態を再取得できるUIを用意する。`configured`は認証設定が存在すること、`connected`は今回のGatewayプロセスで検証・生成に成功したことを示し、次回生成の成功保証ではない。
+
+登録解除は設定UIの「サービスを停止・解除」で行う。認証情報や設定を自動削除しない。旧clippikaのKeychain・Codex保存先・設定からの移行は行わないので、新Gatewayで改めて認証する。
+
+## Providerと設定
+
+| 公開id | 上流 | 認証・モデル | 出力上限 |
+| --- | --- | --- | --- |
+| `oauth` | Codex CLI app-server | ChatGPTサブスク。モデルと推論候補はCLIから取得 | 非対応。`maxOutputTokens`を省略する |
+| `openai` | OpenAI Responses API | Gatewayに保存したAPIキー。`/v1/models`を取得 | 対応。省略時16384 |
+| `gemini` | Gemini generateContent SSE | Gatewayに保存したAPIキー。generateContent対応モデルをページ取得 | 対応。省略時16384 |
+
+`supportsOutputLimit`を参照し、非対応Providerでは出力上限を送信しない。各モデルの`reasoningEfforts`が空なら対応値を確認できていないため、推論指定を省略する。自由入力モデルへ未確認の推論値を送ると`unsupported_option`になる。共通設定に指定した推論値も同じ検証を受ける。モデル一覧には生成用途に適さないモデルが含まれる場合がある。Provider固有の上限・利用権限・rate limitは上流が適用し、Gatewayは生成全体を直列化しない。
+
+`model`と`reasoningEffort`は省略または空文字なら共通既定値を使う。既定モデルが未指定の場合、API Providerでは取得済み一覧の先頭、OAuthではCLIの既定モデルを使う。明示指定はこの要求だけを上書きし、共通設定へ保存しない。クライアントの機能別モデル・プロンプト・翻訳先・履歴・会話を持続する方針はクライアント自身で保存する。`maxTurns`も要求元の機能設定である。
+
+OAuthにはCodex CLIが必要。現在は0.160.0の公開app-server契約で初期化とthread作成を検証済み。Gateway設定でCLIの絶対パスを指定でき、省略時はHomebrewの配置、Codex.appの候補、PATHから検出する。Gateway専用の`~/Library/Application Support/AI Gateway/Codex`を`CODEX_HOME`にする。既存Codexの設定・ログインを引き継がない。CLIのツール実行・Web検索・承認要求を無効化／拒否し、応答生成だけに使う。threadはephemeral、sandboxはread-only、approvalPolicyはnever。同一プロセス内で独立threadを並行処理し、cancelは対象turnのinterruptへ変換する。
+
+APIキーはGateway専用Keychainサービス、OAuthは専用CODEX_HOMEに対応するCodexのKeychainに保存する。設定JSONには秘密情報を含めない。秘密の取得・設定変更・CLIパス変更・モデル更新・アカウント情報・ログインURLは公開socketへ返さない。管理UIは相互のコード署名要件と同一UIDを検証したXPCだけを使用する。一般クライアントには認証方式の表示名と公開接続状態だけを返す。ad-hocビルドの管理接続はコードのハッシュに結び付くため、再ビルド時はアプリとサービスを一緒に置き換える。
+
+生成エラーには`authentication_required`、`provider_disabled`、`provider_not_found`、`model_unavailable`、`unsupported_option`、`rate_limited`、`credentials_changed`、`incomplete`、`response_too_large`、`codex_unavailable`、`codex_error`もある。失敗したstreamは確定履歴へ加えず、途中テキストを破棄する。APIキー変更中に古いキーの生成が完了しても成功として確定しない。生の上流エラーは返さない。
+
+## Swiftの会話・キャンセル
+
+会話IDは機能のStoreごとに所有する。翻訳とチャット、別ウィンドウ、別ドキュメントで同じIDを共有しない。SDKの`GatewayClient`はアプリ内で再利用できる。
+
+```swift
+let id = try await client.createConversation()
+let generation = Task {
+  try await client.generate(GatewayGeneration(
+    provider: "openai", messages: [.init(role: "user", text: "質問")],
+    conversationID: id)) { event in
+      // UIへ配送する際は要求の所有者と更新順序も確認する。
+      if event.type == "text.delta", let text = event.text {
+        Task { @MainActor in /* 表示処理 */ }
+      }
+    }
+}
+generation.cancel()
+_ = try? await generation.value
+try await client.deleteConversation(id)
+```
+
+`conversations.delete`は対象会話の実行中要求をcancelし、後処理の終了後に応答する。他会話や会話なしの要求を止めず、後処理待ちで別フレームの受信を止めない。会話ID指定時はその回の新しいmessagesだけを送る。過去履歴を再送すると重複する。SwiftのTask cancelは共有接続を閉じない。自前の実装ではcancelしたIDへの遅い通知・最終応答も受信して廃棄し、他要求の配送を継続する。
+
+## Rust / Tauri
+
+macOSのTokio `UnixStream`を利用できる。TauriのRust側で常時1つのreader taskを置き、要求ID→oneshot sender／event channelのmapで配送する。writerのmutexは1行を書き終わるまでだけ保持する。streamの完了待ちでmutexを保持しない。UIへは各要求のevent channelからイベントを渡す。画面を閉じたらその要求IDへのcancelを送る。
+
+以下はそのまま実行できる単発stream例。複数要求を送る場合は受信配送を上記のmapへ変更する。接続先・所有者・peer UIDのチェックは省略しない。
+
+`Cargo.toml`:
+
+```toml
+[package]
+name = "ai-gateway-example"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util"] }
+serde_json = "1"
+libc = "0.2"
+```
+
+`src/main.rs`:
+
+```rust
+use serde_json::{json, Value};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::UnixStream;
+
+const MAX_FRAME: usize = 8 * 1024 * 1024;
+
+async fn read_frame(
+    reader: &mut BufReader<tokio::net::unix::OwnedReadHalf>,
+) -> Result<Value, Box<dyn std::error::Error>> {
+    let mut frame = Vec::new();
+    loop {
+        let bytes = reader.fill_buf().await?;
+        if bytes.is_empty() {
+            return Err("Gatewayとの接続が終了しました".into());
+        }
+        let end = bytes.iter().position(|b| *b == b'\n');
+        let length = end.map_or(bytes.len(), |n| n + 1);
+        if frame.len() + length > MAX_FRAME + 1 {
+            return Err("フレームが上限を超えました".into());
+        }
+        frame.extend_from_slice(&bytes[..length]);
+        reader.consume(length);
+        if end.is_some() {
+            return Ok(serde_json::from_slice(&frame)?);
+        }
+    }
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let uid = unsafe { libc::getuid() };
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let path = if args.first().map(String::as_str) == Some("--socket") {
+        if args.len() < 2 {
+            return Err("--socketのパスが必要です".into());
+        }
+        let path = args[1].clone();
+        args.drain(..2);
+        path
+    } else {
+        format!("/private/tmp/ai-gateway-{uid}/gateway.sock")
+    };
+    let parent = std::path::Path::new(&path)
+        .parent()
+        .ok_or("保存先が不正です")?;
+    let directory = std::fs::symlink_metadata(parent)?;
+    let socket = std::fs::symlink_metadata(&path)?;
+    if !directory.is_dir()
+        || directory.uid() != uid
+        || directory.permissions().mode() & 0o777 != 0o700
+        || !socket.file_type().is_socket()
+        || socket.uid() != uid
+        || socket.permissions().mode() & 0o777 != 0o600
+    {
+        return Err("ソケットの所有者またはアクセス権が不正です".into());
+    }
+    let stream = UnixStream::connect(&path).await?;
+    if stream.peer_cred()?.uid() != uid {
+        return Err("接続先のユーザーが一致しません".into());
+    }
+    let (read, mut write) = stream.into_split();
+    let mut reader = BufReader::new(read);
+    // 書き込みは1フレーム単位。生成の終了を待つロックにはしません。
+    let init = json!({"jsonrpc":"2.0","id":"init","method":"initialize","params":{"protocolVersion":1,"clientName":"rust-example"}});
+    write.write_all(format!("{init}\n").as_bytes()).await?;
+    let initialized = read_frame(&mut reader).await?;
+    if initialized["error"].is_object() || initialized["result"]["protocolVersion"] != 1 {
+        return Err("初期化に失敗しました".into());
+    }
+    let request = if args.is_empty() {
+        json!({"jsonrpc":"2.0","id":"request","method":"providers.list","params":{}})
+    } else {
+        json!({"jsonrpc":"2.0","id":"request","method":"generate","params":{
+            "provider":args[0], "instructions":"", "messages":[{"role":"user","text":args[1..].join(" ")}],
+            "maxTurns":10,"stream":true,"timeoutSeconds":180
+        }})
+    };
+    write.write_all(format!("{request}\n").as_bytes()).await?;
+    // 通知と終端応答は同じ受信ループでID別に配送します。
+    loop {
+        let value = read_frame(&mut reader).await?;
+        if value["method"] == "generation.event" && value["params"]["requestID"] == "request" {
+            if let Some(text) = value["params"]["text"].as_str() {
+                print!("{text}");
+                std::io::Write::flush(&mut std::io::stdout())?;
+            }
+        } else if value["id"] == "request" {
+            if value["error"].is_object() {
+                return Err(value["error"]["message"].to_string().into());
+            }
+            println!("\n{}", value["result"]);
+            break;
+        }
+    }
+    Ok(())
+}
+
+```
+
+`cargo run -- openai こんにちは`で生成、引数なしでProvider一覧を表示する。リポジトリ同梱例は`cargo run --manifest-path Examples/Rust/Cargo.toml -- openai こんにちは`。`--socket <path>`はテスト用で、通常は標準パスを使用する。
+
+## 接続実装の検証
+
+最低限、同一接続で2生成、別クライアントでの同時生成、長い生成中の短い生成、片方だけcancel、期限切れ、socket切断後の再接続、旧会話IDの拒否、UTF-8と改行、部分結果を確定履歴へ保存しないことを検証する。Gatewayのfixtureテストは認証・課金なしでこれらを確認できる。実アカウントでの推論、SMAppServiceの許可、Developer ID配布／公証は実機の認証・署名・OS設定が必要。テストの成功だけで実アカウントでの推論まで確認済みとしない。

@@ -15,6 +15,7 @@ public actor GatewaySession {
   private var closed = false
   private var operations: [String: Task<Void, Never>] = [:]
   private var conversations: [String: Conversation] = [:]
+  private var operationConversations: [String: String] = [:]
 
   public init(
     backend: any GatewayBackend, send: @escaping @Sendable (RPCMessage) async throws -> Void
@@ -69,19 +70,39 @@ public actor GatewaySession {
           conversations[conversationID] = Conversation()
           try await reply(id, .object(["conversationID": .string(conversationID)]))
         case "conversations.delete":
-          guard let target = params["conversationID"].string, let value = conversations[target]
-          else {
+          guard let target = params["conversationID"].string, conversations[target] != nil else {
             throw GatewayError("conversation_not_found", "会話が見つかりません。")
           }
-          guard !value.busy else { throw GatewayError("conversation_busy", "この会話は実行中です。") }
+          guard operations.count < GatewayConstants.maxRequests else {
+            throw GatewayError("overloaded", "同時要求数の上限に達しました。")
+          }
           conversations[target] = nil
-          try await reply(id, .object([:]))
+          let targets = operationConversations.filter { $0.value == target }.keys.compactMap {
+            operations[$0]
+          }
+          for task in targets { task.cancel() }
+          // 後処理の完了待ちも独立Taskへ渡し、別要求の受信を止めません。
+          operations[id] = Task {
+            for task in targets { await task.value }
+            await backend.releaseConversation(target)
+            if !closed { try? await reply(id, .object([:])) }
+            operations[id] = nil
+          }
         case "providers.list", "generate":
           guard operations.count < GatewayConstants.maxRequests else {
             throw GatewayError("overloaded", "同時要求数の上限に達しました。")
           }
-          let request: GatewayGeneration? = method == "generate" ? try params.decode() : nil
+          let request: GatewayGeneration?
+          if method == "generate" {
+            guard let decoded: GatewayGeneration = try? params.decode() else {
+              throw GatewayError.invalidParams
+            }
+            request = decoded
+          } else {
+            request = nil
+          }
           if let request { try reserve(request) }
+          operationConversations[id] = request?.conversationID
           operations[id] = Task { await perform(id, request: request) }
         default: throw GatewayError("method_not_found", "この操作は利用できません。")
         }
@@ -126,7 +147,10 @@ public actor GatewaySession {
   }
 
   private func perform(_ id: String, request: GatewayGeneration?) async {
-    defer { operations[id] = nil }
+    defer {
+      operations[id] = nil
+      operationConversations[id] = nil
+    }
     do {
       let result: JSONValue
       if let request {
@@ -184,8 +208,12 @@ public actor GatewaySession {
   public func close() async {
     closed = true
     for operation in operations.values { operation.cancel() }
+    let ids = Array(conversations.keys)
     conversations.removeAll()
+    for id in ids { await backend.releaseConversation(id) }
   }
+
+  public var isClosed: Bool { closed }
 }
 
 private actor GenerationEmitter {
