@@ -1,0 +1,33 @@
+# AI Gateway
+
+同じMacの複数アプリからOpenAI API・Gemini API・ChatGPTサブスクを共有するローカルサービスです。認証情報、Provider通信、streaming、モデル情報、共通設定をGatewayが所有します。
+
+## 開発と導入
+
+macOS 15以上、Swift 6.2以上を利用できるXcodeが必要です。SwiftPMで依存を取得してビルドします。
+
+```sh
+CLANG_MODULE_CACHE_PATH=/private/tmp/ai-gateway-clang-module-cache swift test --disable-sandbox
+./Scripts/build-app.sh
+open 'AI Gateway.app'
+```
+
+既定の署名証明書は `Clippika Local Development`。別の証明書は `AI_GATEWAY_CODESIGN_IDENTITY` で指定します。ローカルの一時確認用には `AI_GATEWAY_CODESIGN_IDENTITY=- ./Scripts/build-app.sh debug` でad-hoc署名できます。配布時は安定したコード署名証明書を使用してください。
+
+アプリを安定した場所へ配置し、設定画面で「サービスを有効にする」を押します。macOSが許可を求めた場合は「システム設定」からバックグラウンド実行を許可します。その後、APIキーまたはChatGPTログインを設定し、「接続確認・モデル一覧を更新」を実行します。既存のClippikaや通常のCodexの認証・設定は取り込みません。
+
+ChatGPTサブスクにはCodex CLIが必要です。自動検出できない場合はGateway設定で実行ファイルを指定してください。保存先はGateway専用で、通常のCodex設定を引き継ぎません。
+
+## クライアント
+
+[外部アプリ向け接続仕様](docs/AI_GATEWAY_INTEGRATION.md)だけでSwift／Rustクライアントを実装できます。Swift接続例は `swift run GatewayExample`、Rust接続例は `cargo run --manifest-path Examples/Rust/Cargo.toml`。
+
+サービスだけを開発中に動かす場合は `swift run AIGatewayService --foreground`。このモードは管理XPCを公開せず、認証設定を編集できません。通常の利用は署名済みアプリとLaunchAgentを使用します。
+
+## 検証
+
+テストは一時ディレクトリとメモリ認証を使います。Unix socket・子プロセスを禁止する実行環境では、その制限を解除して実行してください。クリップボード・個人のKeychain・個人のCodex保存先へテストデータを書きません。
+
+`AI_GATEWAY_TEST_CODEX=1`を指定すると実Codex CLIで初期化と独立thread作成も検証します。API課金や実アカウントへのログインは行いません。Rust例のビルド後、`AI_GATEWAY_RUST_EXAMPLE=/絶対パス/ai-gateway-example`をテストに渡すとRustからの実IPCも確認します。
+
+署名付きのdebugアプリで`./Scripts/verify-management.sh`を実行すると、独立した一時LaunchAgentを起動し、管理XPCの疎通と署名が異なるクライアントの拒否を検証します。既存Gatewayが動作中の場合は中断します。終了時に一時サービスを解除し、認証・永続設定を変更しません。この検証はSMAppServiceのユーザー承認操作とは別です。

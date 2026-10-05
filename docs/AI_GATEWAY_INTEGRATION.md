@@ -266,3 +266,5 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 ## 接続実装の検証
 
 最低限、同一接続で2生成、別クライアントでの同時生成、長い生成中の短い生成、片方だけcancel、期限切れ、socket切断後の再接続、旧会話IDの拒否、UTF-8と改行、部分結果を確定履歴へ保存しないことを検証する。Gatewayのfixtureテストは認証・課金なしでこれらを確認できる。実アカウントでの推論、SMAppServiceの許可、Developer ID配布／公証は実機の認証・署名・OS設定が必要。テストの成功だけで実アカウントでの推論まで確認済みとしない。
+
+署名済みdebugアプリの管理経路は`./Scripts/verify-management.sh`で検証できる。同じ署名要件からのhealth応答と、異なる署名の拒否を確認して一時LaunchAgentを解除する。既存Gatewayが動作中なら中断する。これは認証やSMAppServiceのユーザー承認を行わない開発用検証である。2026-10-05にこの管理XPC検証、Swift／Rustの実IPC、Codex CLIの初期化とthread作成を確認した。詳しい再現コマンドは[検証記録](VALIDATION.md)にある。

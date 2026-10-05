@@ -1,0 +1,9 @@
+[package]
+name = "ai-gateway-example"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util"] }
+serde_json = "1"
+libc = "0.2"
