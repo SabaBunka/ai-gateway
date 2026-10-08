@@ -43,4 +43,25 @@ debugビルドでは、同梱実行ファイルの`--verify-service`で登録済
 
 `AI_GATEWAY_TEST_CODEX=1`を指定すると実Codex CLIで初期化と独立thread作成も検証します。API課金や実アカウントへのログインは行いません。Rust例のビルド後、`AI_GATEWAY_RUST_EXAMPLE=/絶対パス/ai-gateway-example`をテストに渡すとRustからの実IPCも確認します。
 
+以下はリポジトリのルートで実行します。初回のRust依存取得時は`--offline`を外してください。実Codex CLIの検証にはローカルのCodex CLIが必要です。
+
+```sh
+CARGO_TARGET_DIR=/private/tmp/ai-gateway-rust-target cargo build --offline --manifest-path Examples/Rust/Cargo.toml
+AI_GATEWAY_TEST_CODEX=1 \
+AI_GATEWAY_RUST_EXAMPLE=/private/tmp/ai-gateway-rust-target/debug/ai-gateway-example \
+CLANG_MODULE_CACHE_PATH=/private/tmp/ai-gateway-clang-module-cache \
+swift test --disable-sandbox
+```
+
 署名付きのdebugアプリで`./Scripts/verify-management.sh`を実行すると、独立した一時LaunchAgentを起動し、管理XPCの疎通と署名が異なるクライアントの拒否を検証します。既存Gatewayが動作中の場合は中断します。終了時に一時サービスを解除し、認証・永続設定を変更しません。この検証はSMAppServiceのユーザー承認操作とは別です。
+
+```sh
+./Scripts/build-app.sh debug
+./Scripts/verify-management.sh
+```
+
+自動テストと一時LaunchAgentの検証だけでは、通常のサービス登録や実アカウントでの推論、配布を確認できません。実機では以下を別途確認してください。
+
+- アプリを安定した場所に配置し、設定画面からSMAppServiceを有効にする。必要なバックグラウンド許可を行い、通常のLaunchAgentから起動したサービスが「稼働中」と表示されることを確認する。debugビルドでは`--verify-service`でも確認できる。
+- GatewayでAPIキーまたはChatGPTログインを設定し、実アカウントのモデル一覧とstream生成を確認する。
+- 配布時はDeveloper IDでの署名・公証を確認する。
