@@ -24,6 +24,15 @@ ChatGPTサブスクにはCodex CLIが必要です。自動検出できない場�
 
 サービスだけを開発中に動かす場合は `swift run AIGatewayService --foreground`。このモードは管理XPCを公開せず、認証設定を編集できません。通常の利用は署名済みアプリとLaunchAgentを使用します。
 
+共有サービスの「登録済み」は稼働確認前の状態です。管理接続に成功すると「稼働中」、状態取得に失敗すると「登録済み・接続失敗」と表示します。接続失敗時は「サービスを停止・解除」してから再度有効にしてください。
+
+debugビルドでは、同梱実行ファイルの`--verify-service`で登録済みサービスへの接続を確認できます。`--restart-service`は登録を解除してから登録し直し、設定画面と同じ処理で接続を確認します。認証操作は行わず、成功時は終了値0、失敗時は1を返します。
+
+```sh
+'AI Gateway.app/Contents/MacOS/AIGateway' --verify-service
+'AI Gateway.app/Contents/MacOS/AIGateway' --restart-service
+```
+
 ## 検証
 
 テストは一時ディレクトリとメモリ認証を使います。Unix socket・子プロセスを禁止する実行環境では、その制限を解除して実行してください。クリップボード・個人のKeychain・個人のCodex保存先へテストデータを書きません。

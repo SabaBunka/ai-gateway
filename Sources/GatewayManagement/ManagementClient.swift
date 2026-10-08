@@ -17,10 +17,11 @@ public actor ManagementClient {
     let payload = try JSONEncoder().encode(params)
     return try await withCheckedThrowingContinuation { continuation in
       let deadline = Task {
-        do { try await Task.sleep(for: .seconds(method == "oauth.wait" ? 310 : 40)) } catch {
+        let seconds = method == "oauth.wait" ? 310 : ["health", "status"].contains(method) ? 5 : 40
+        do { try await Task.sleep(for: .seconds(seconds)) } catch {
           return
         }
-        finish(id, error: .timeout)
+        timedOut(id)
       }
       pending[id] = Pending(continuation: continuation, deadline: deadline)
       guard
@@ -69,6 +70,15 @@ public actor ManagementClient {
     guard let operation = pending.removeValue(forKey: id) else { return }
     operation.deadline.cancel()
     operation.continuation.resume(throwing: error)
+  }
+  private func timedOut(_ id: UUID) {
+    guard pending[id] != nil else { return }
+    finish(
+      id,
+      error: GatewayError(
+        "management_timeout", "Gatewayサービスから応答がありません。「サービスを停止・解除」してから、再度有効にしてください。"))
+    // 応答のない接続を再利用せず、次の操作では新しい接続を張ります。
+    invalidated(epoch)
   }
   private func invalidated(_ token: UUID) {
     guard token == epoch else { return }

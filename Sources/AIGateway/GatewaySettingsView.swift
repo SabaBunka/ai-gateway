@@ -23,6 +23,8 @@ struct GatewaySettingsView: View {
           Button("システム設定") { SMAppService.openSystemSettingsLoginItems() }
           Button("サービスを停止・解除") { model.unregister() }
         }
+        if model.busy.contains("status") { ProgressView("サービスに接続中") }
+        if let message = model.message { Text(message).textSelection(.enabled) }
         Text("同一MacのアプリからAI接続を共有します。認証情報はクライアントへ渡しません。")
           .font(.caption).foregroundStyle(.secondary)
       }
@@ -70,7 +72,7 @@ struct GatewaySettingsView: View {
         }
         Button("接続確認・モデル一覧を更新") { model.refresh(selected) }
           .disabled(model.busy.contains(selected))
-      }
+      }.disabled(!model.serviceReady)
       Section("共有の既定設定") {
         Toggle("このProviderを有効にする", isOn: preference.enabled)
         Picker("既定モデル", selection: preference.model) {
@@ -90,9 +92,8 @@ struct GatewaySettingsView: View {
         Button("共有設定を保存") { model.saveSettings() }.disabled(model.busy.contains("settings"))
         Text("各アプリでモデルや推論レベルを指定すると、そのアプリの設定を優先します。")
           .font(.caption).foregroundStyle(.secondary)
-      }
+      }.disabled(!model.serviceReady)
       if !model.busy.isEmpty { ProgressView("処理中") }
-      if let message = model.message { Text(message).textSelection(.enabled) }
     }
     .formStyle(.grouped)
     .frame(minWidth: 650, minHeight: 700)

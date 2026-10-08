@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import GatewayProtocol
 import Security
@@ -17,7 +18,17 @@ public struct ManagementReply: Codable, Sendable {
 
 public enum GatewayCodeIdentity {
   public static func applicationURL() throws -> URL {
-    var url = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL
+    // launchdのargv[0]は相対パスになり得るため、OSから実際の実行ファイルを取得します。
+    var size: UInt32 = 0
+    _NSGetExecutablePath(nil, &size)
+    var buffer = [CChar](repeating: 0, count: Int(size))
+    guard _NSGetExecutablePath(&buffer, &size) == 0 else {
+      throw GatewayError("bundle_required", "Gatewayの実行ファイルの場所を取得できません。")
+    }
+    return try applicationURL(executable: URL(fileURLWithPath: String(cString: buffer)))
+  }
+  static func applicationURL(executable: URL) throws -> URL {
+    var url = executable.resolvingSymlinksInPath().standardizedFileURL
     while url.path != "/" {
       if url.pathExtension == "app" { return url }
       url.deleteLastPathComponent()

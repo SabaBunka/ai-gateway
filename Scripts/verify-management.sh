@@ -64,7 +64,8 @@ codesign --force --sign "$identity" --identifier com.ai-gateway.app "$temporary/
 python3 - "$app/Contents/MacOS/AIGatewayService" "$label" "$temporary/agent.plist" <<'PY'
 import plistlib, sys
 with open(sys.argv[3], 'wb') as output:
-    plistlib.dump({'Label': sys.argv[2], 'ProgramArguments': [sys.argv[1], '--no-discovery'],
+    plistlib.dump({'Label': sys.argv[2], 'Program': sys.argv[1],
+                  'ProgramArguments': ['Contents/MacOS/AIGatewayService', '--no-discovery'],
                   'MachServices': {'com.ai-gateway.management': True}, 'RunAtLoad': True}, output)
 PY
 launchctl bootstrap "$domain" "$temporary/agent.plist"

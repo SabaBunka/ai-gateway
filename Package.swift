@@ -27,6 +27,7 @@ let package = Package(
       name: "AIGatewayService", dependencies: ["GatewayCore", "GatewayManagement"]),
     .executableTarget(name: "AIGateway", dependencies: ["GatewayClient", "GatewayManagement"]),
     .executableTarget(name: "GatewayExample", dependencies: ["GatewayClient"]),
-    .testTarget(name: "GatewayTests", dependencies: ["GatewayCore", "GatewayClient"]),
+    .testTarget(
+      name: "GatewayTests", dependencies: ["GatewayCore", "GatewayClient", "GatewayManagement"]),
   ]
 )

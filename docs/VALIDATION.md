@@ -50,3 +50,29 @@ CLIPPIKA_BUILD_PATH=/private/tmp/clippika-gateway-app-build ./Scripts/build-app.
 `AI Gateway.app`を安定した配置へ移したうえでSMAppServiceを有効にし、必要なOSのバックグラウンド許可を行う。Gatewayで新たにAPIキーまたはChatGPTログインを設定し、実アカウントのモデル一覧とstream生成を確認する。実アカウントの推論、SMAppServiceのユーザー承認、Developer IDでの配布／公証は今回の検証に含めていない。
 
 既存clippikaの認証・保存データを移行・自動削除する処理は追加していない。
+
+## 2026-10-08：初回サービス登録の修正
+
+未登録のLaunchAgentにmacOSが`notFound`を返すと登録処理を飛ばしていた問題を修正した。登録記録なし・未登録・有効・許可待ち・登録失敗を扱う回帰テスト5件は失敗0。署名済みdebugアプリのビルド、コード署名検証、同梱plistのlintも成功した。
+
+認証検出を停止した検証用アプリで、実際の`SMAppService.agent`を使用した。登録前の`notFound`から登録後の`enabled`への遷移を確認し、その後の再登録でサービス起動と署名検証付き管理XPCのhealth応答に成功した。検証用登録は終了時に解除した。APIキー・OAuthログイン・永続設定は変更していない。このMacでOSの追加承認は要求されず、許可待ち時の設定画面への案内は回帰テストで検証した。
+
+```sh
+CLANG_MODULE_CACHE_PATH=/private/tmp/ai-gateway-clang-module-cache \
+swift test --disable-sandbox --filter ServiceRegistrationTests
+./Scripts/build-app.sh debug
+```
+
+## 2026-10-09：通常起動と管理接続の復旧
+
+通常の`BundleProgram`で起動すると`argv[0]`が相対パスになり、アプリの場所を特定できずにサービスが終了値1で再起動を繰り返していた。実行ファイルの場所を`_NSGetExecutablePath`から取得するよう修正した。以前の検証では絶対パスの`ProgramArguments`を使用しており、この通常起動との差を検出できていなかった。管理XPC検証スクリプトも相対`argv[0]`で検証するよう変更した。
+
+登録状態と接続状態を分け、接続成功時だけ「稼働中」と表示する。状態取得の応答が5秒以内に届かなければ「登録済み・接続失敗」と表示し、応答のない管理接続は破棄する。接続失敗中はProviderの認証・設定操作を無効にする。
+
+- 全30テスト：失敗0、skip 2（明示指定時のみ実行する実Codex CLI・Rust例）。
+- 相対`argv[0]`でサービスを直接起動：以前の起動エラーが解消し、終了まで稼働。
+- 修正版へ差し替えた際、OSの署名要件更新で再許可が必要となった。ユーザーがバックグラウンド実行を許可した後、通常のSMAppService LaunchAgentが`running`になり、設定アプリの`--verify-service`が「稼働中」と終了値0を返した。
+- 接続失敗中の設定アプリでは5秒で「登録済み・接続失敗」となり、許可後の再確認では接続が成功した。
+- 実Codexへの管理XPC経由のChatGPTログイン開始要求が正常応答し、検証用ログインのキャンセルにも成功した。認証URLはログへ出さず、ブラウザは開かず、認証完了・API推論は行っていない。
+
+ユーザーの通常サービスは登録・稼働状態を維持した。APIキー・OAuth認証情報・保存済みの共有設定は変更していない。

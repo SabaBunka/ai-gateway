@@ -13,33 +13,58 @@ final class GatewaySettingsModel: ObservableObject {
   @Published var busy: Set<String> = []
   @Published var serviceStatus = ""
   @Published var loginID: String?
+  @Published private(set) var serviceConnection = GatewayServiceConnectionState.unconfirmed
+  var serviceReady: Bool { service.status == .enabled && serviceConnection == .connected }
   private let client = ManagementClient()
   private let service = SMAppService.agent(plistName: "com.ai-gateway.service.plist")
   func status() {
-    switch service.status {
-    case .enabled: serviceStatus = "有効"
-    case .requiresApproval: serviceStatus = "システム設定で許可が必要です"
-    case .notRegistered: serviceStatus = "未登録"
-    case .notFound: serviceStatus = "サービスが見つかりません"
-    @unknown default: serviceStatus = "状態不明"
-    }
+    serviceStatus = serviceConnection.description(registration: service.status)
   }
   func register() {
+    message = nil
     do {
-      if service.status == .notRegistered { try service.register() }
+      let current = try GatewayServiceRegistration.enable(service)
       status()
-      reload()
-    } catch { message = "サービスを登録できませんでした。署名とバックグラウンド実行の許可を確認してください。" }
+      if current == .enabled {
+        reload()
+      } else if current == .requiresApproval {
+        message = "システム設定でAI Gatewayのバックグラウンド実行を許可してから「状態を更新」を押してください。"
+      } else {
+        message = "サービスの登録を確認できません。アプリ内のサービス実行ファイルと署名を確認してください。"
+      }
+    } catch {
+      status()
+      if service.status == .requiresApproval {
+        SMAppService.openSystemSettingsLoginItems()
+        message = "システム設定でAI Gatewayのバックグラウンド実行を許可してから「状態を更新」を押してください。"
+      } else {
+        message = serviceError("サービスを登録できませんでした", error: error)
+      }
+    }
   }
   func unregister() {
     do {
       try service.unregister()
+      serviceConnection = .unconfirmed
       providers = []
+      account = ""
       status()
-    } catch { message = "サービスを解除できませんでした。" }
+      message = "サービスを停止・解除しました。"
+    } catch { message = serviceError("サービスを解除できませんでした", error: error) }
   }
   func reload() {
     status()
+    guard service.status == .enabled else {
+      serviceConnection = .unconfirmed
+      status()
+      providers = []
+      account = ""
+      message =
+        service.status == .requiresApproval
+        ? "システム設定でAI Gatewayのバックグラウンド実行を許可してください。"
+        : "「サービスを有効にする」を押して共有サービスを登録してください。"
+      return
+    }
     run("status") {
       let value = try await self.client.perform("status")
       self.providers = try value["providers"].decode()
@@ -50,6 +75,7 @@ final class GatewaySettingsModel: ObservableObject {
     }
   }
   func refresh(_ provider: String) {
+    guard requireServiceConnection() else { return }
     run(provider) {
       _ = try await self.client.perform(
         "provider.refresh", params: .object(["provider": .string(provider)]))
@@ -57,6 +83,7 @@ final class GatewaySettingsModel: ObservableObject {
     }
   }
   func saveKey(_ provider: String, key: String) {
+    guard requireServiceConnection() else { return }
     run(provider) {
       _ = try await self.client.perform(
         "credentials.save",
@@ -65,6 +92,7 @@ final class GatewaySettingsModel: ObservableObject {
     }
   }
   func saveSettings() {
+    guard requireServiceConnection() else { return }
     let value = settings
     run("settings") {
       _ = try await self.client.perform("settings.save", params: .encode(value))
@@ -72,6 +100,7 @@ final class GatewaySettingsModel: ObservableObject {
     }
   }
   func login() {
+    guard requireServiceConnection() else { return }
     run("oauth") {
       let value = try await self.client.perform("oauth.login")
       guard let raw = value["authUrl"].string, let url = URL(string: raw),
@@ -97,21 +126,52 @@ final class GatewaySettingsModel: ObservableObject {
     }
   }
   func logout() {
+    guard requireServiceConnection() else { return }
     run("oauth") {
       _ = try await self.client.perform("oauth.logout")
       self.reload()
     }
   }
+  private func serviceError(_ action: String, error: Error) -> String {
+    let failure = error as NSError
+    return "\(action)（\(failure.domain): \(failure.code)）。アプリの配置、署名、バックグラウンド実行の許可を確認してください。"
+  }
+  private func requireServiceConnection() -> Bool {
+    guard serviceReady else {
+      message = "共有サービスに接続できていません。先に「状態を更新」で接続を確認してください。"
+      return false
+    }
+    return true
+  }
   private func run(_ key: String, action: @escaping () async throws -> Void) {
     guard !busy.contains(key) else { return }
     busy.insert(key)
     message = nil
+    if key == "status" {
+      serviceConnection = .connecting
+      status()
+    }
     Task {
       defer { busy.remove(key) }
       do {
         try await action()
+        if key == "status" {
+          serviceConnection = .connected
+          status()
+        }
         message = "完了しました。"
-      } catch { message = GatewayError.sanitized(error).message }
+      } catch {
+        let failure = GatewayError.sanitized(error)
+        if key == "status"
+          || ["management_timeout", "disconnected", "signature_required"].contains(failure.kind)
+        {
+          serviceConnection = .failed
+          providers = []
+          account = ""
+          status()
+        }
+        message = failure.message
+      }
     }
   }
 }
