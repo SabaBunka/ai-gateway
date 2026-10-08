@@ -6,7 +6,15 @@ import ServiceManagement
 
 @MainActor
 final class GatewaySettingsModel: ObservableObject {
-  @Published var settings = GatewaySettings()
+  @Published var settings = GatewaySettings() {
+    didSet {
+      guard !applyingRemoteSettings, settings != oldValue else { return }
+      settingsRevision += 1
+      settingsSaver.schedule(settings)
+    }
+  }
+  @Published private(set) var settingsSaveState = GatewaySettingsSaveState.idle
+  var hasUnsavedSettings: Bool { settingsSaver.hasUnsavedChanges }
   @Published var providers: [GatewayProvider] = []
   @Published var account = ""
   @Published var message: String?
@@ -18,11 +26,40 @@ final class GatewaySettingsModel: ObservableObject {
   @Published var serviceStatus = ""
   @Published var loginID: String?
   @Published private(set) var serviceConnection = GatewayServiceConnectionState.unconfirmed
-  var serviceReady: Bool { service.status == .enabled && serviceConnection == .connected }
+  var serviceReady: Bool { registrationStatus == .enabled && serviceConnection == .connected }
   private let client = ManagementClient()
   private let service = SMAppService.agent(plistName: "com.ai-gateway.service.plist")
+  private var applyingRemoteSettings = false
+  private var settingsRevision = 0
+  private let performOverride: ((String, JSONValue) async throws -> JSONValue)?
+  private let statusOverride: (() -> SMAppService.Status)?
+  private var registrationStatus: SMAppService.Status { statusOverride?() ?? service.status }
+
+  init(
+    perform: ((String, JSONValue) async throws -> JSONValue)? = nil,
+    status: (() -> SMAppService.Status)? = nil
+  ) {
+    self.performOverride = perform
+    self.statusOverride = status
+  }
+
+  private func perform(_ method: String, params: JSONValue = .object([:])) async throws -> JSONValue
+  {
+    if let performOverride { return try await performOverride(method, params) }
+    return try await client.perform(method, params: params)
+  }
+  private lazy var settingsSaver: GatewaySettingsAutosaver = {
+    let saver = GatewaySettingsAutosaver { [weak self] value in
+      guard let self, self.registrationStatus == .enabled else { throw GatewayError.disconnected }
+      _ = try await self.perform("settings.save", params: .encode(value))
+      let status = try await self.perform("status")
+      try self.applyStatus(status, updateSettings: false)
+    }
+    saver.onStateChange = { [weak self] state in self?.settingsSaveState = state }
+    return saver
+  }()
   func status() {
-    serviceStatus = serviceConnection.description(registration: service.status)
+    serviceStatus = serviceConnection.description(registration: registrationStatus)
   }
   func register() {
     message = nil
@@ -40,7 +77,7 @@ final class GatewaySettingsModel: ObservableObject {
       }
     } catch {
       status()
-      if service.status == .requiresApproval {
+      if registrationStatus == .requiresApproval {
         SMAppService.openSystemSettingsLoginItems()
         message = "システム設定でAI Gatewayのバックグラウンド実行を許可してから「状態を更新」を押してください。"
       } else {
@@ -50,6 +87,12 @@ final class GatewaySettingsModel: ObservableObject {
     }
   }
   func unregister() {
+    if hasUnsavedSettings {
+      Task {
+        if await flushSettings() { unregister() }
+      }
+      return
+    }
     do {
       try service.unregister()
       serviceConnection = .unconfirmed
@@ -66,7 +109,7 @@ final class GatewaySettingsModel: ObservableObject {
   }
   func reload() {
     status()
-    guard service.status == .enabled else {
+    guard registrationStatus == .enabled else {
       serviceConnection = .unconfirmed
       status()
       providers = []
@@ -74,28 +117,44 @@ final class GatewaySettingsModel: ObservableObject {
       codexResolvedPath = nil
       messageIsError = false
       message =
-        service.status == .requiresApproval
+        registrationStatus == .requiresApproval
         ? "システム設定でAI Gatewayのバックグラウンド実行を許可してください。"
         : "「サービスを有効にする」を押して共有サービスを登録してください。"
       return
     }
+    let revision = settingsRevision
+    let savedAtStart = settingsSaver.savedSettings
     run("status") {
-      let value = try await self.client.perform("status")
-      self.providers = try value["providers"].decode()
-      self.settings = try value["settings"].decode()
-      let executable = value["codexExecutable"]
-      self.codexConfiguredPath = executable["configuredPath"].string ?? ""
-      self.codexResolvedPath = executable["resolvedPath"].string
-      self.codexPathAutomatic = executable["automatic"].bool ?? true
-      let account = value["account"]
-      self.account = [account["email"].string, account["planType"].string].compactMap { $0 }.joined(
-        separator: " ・ ")
+      let value = try await self.perform("status")
+      guard revision == self.settingsRevision,
+        savedAtStart == self.settingsSaver.savedSettings
+      else { return }
+      try self.applyStatus(value, updateSettings: true)
     }
+  }
+  private func applyStatus(_ value: JSONValue, updateSettings: Bool) throws {
+    if updateSettings && settingsSaver.hasUnsavedChanges { return }
+    providers = try value["providers"].decode()
+    if updateSettings {
+      let configuration: GatewaySettings = try value["settings"].decode()
+      if settingsSaver.acceptRemote(configuration) {
+        applyingRemoteSettings = true
+        settings = configuration
+        applyingRemoteSettings = false
+      }
+    }
+    let executable = value["codexExecutable"]
+    codexConfiguredPath = executable["configuredPath"].string ?? ""
+    codexResolvedPath = executable["resolvedPath"].string
+    codexPathAutomatic = executable["automatic"].bool ?? true
+    let account = value["account"]
+    self.account = [account["email"].string, account["planType"].string].compactMap { $0 }.joined(
+      separator: " ・ ")
   }
   func refresh(_ provider: String) {
     guard requireServiceConnection() else { return }
     run(provider) {
-      _ = try await self.client.perform(
+      _ = try await self.perform(
         "provider.refresh", params: .object(["provider": .string(provider)]))
       self.reload()
     }
@@ -103,50 +162,48 @@ final class GatewaySettingsModel: ObservableObject {
   func saveKey(_ provider: String, key: String) {
     guard requireServiceConnection() else { return }
     run(provider) {
-      _ = try await self.client.perform(
+      _ = try await self.perform(
         "credentials.save",
         params: .object(["provider": .string(provider), "apiKey": .string(key)]))
       self.reload()
     }
   }
-  func saveSettings() {
-    guard requireServiceConnection() else { return }
-    let value = settings
-    run("settings") {
-      _ = try await self.client.perform("settings.save", params: .encode(value))
-      self.reload()
-    }
+  func retrySettingsSave() {
+    settingsSaver.retry()
+  }
+  func flushSettings() async -> Bool {
+    await settingsSaver.flush()
   }
   func login() {
     guard requireServiceConnection() else { return }
     run("oauth") {
-      let value = try await self.client.perform("oauth.login")
+      let value = try await self.perform("oauth.login")
       guard let raw = value["authUrl"].string, let url = URL(string: raw),
         let id = value["loginId"].string
       else { throw GatewayError.invalidParams }
       self.loginID = id
       guard NSWorkspace.shared.open(url) else {
-        _ = try? await self.client.perform(
+        _ = try? await self.perform(
           "oauth.cancel", params: .object(["loginID": .string(id)]))
         self.loginID = nil
         throw GatewayError("browser_unavailable", "ブラウザを開けませんでした。")
       }
       defer { self.loginID = nil }
-      _ = try await self.client.perform("oauth.wait", params: .object(["loginID": .string(id)]))
+      _ = try await self.perform("oauth.wait", params: .object(["loginID": .string(id)]))
       self.reload()
     }
   }
   func cancelLogin() {
     guard let loginID else { return }
     run("oauth.cancel") {
-      _ = try await self.client.perform(
+      _ = try await self.perform(
         "oauth.cancel", params: .object(["loginID": .string(loginID)]))
     }
   }
   func logout() {
     guard requireServiceConnection() else { return }
     run("oauth") {
-      _ = try await self.client.perform("oauth.logout")
+      _ = try await self.perform("oauth.logout")
       self.reload()
     }
   }

@@ -2,6 +2,8 @@ import SwiftUI
 
 @main
 struct AIGatewayApp: App {
+  @StateObject private var settingsModel = GatewaySettingsModel()
+  @NSApplicationDelegateAdaptor(GatewayApplicationDelegate.self) private var applicationDelegate
   init() {
     #if DEBUG
       if CommandLine.arguments.contains("--verify-service")
@@ -34,12 +36,33 @@ struct AIGatewayApp: App {
         {
           EmptyView()
         } else {
-          GatewaySettingsView()
+          GatewaySettingsView(model: settingsModel)
+            .onAppear { applicationDelegate.settingsModel = settingsModel }
         }
       #else
-        GatewaySettingsView()
+        GatewaySettingsView(model: settingsModel)
+          .onAppear { applicationDelegate.settingsModel = settingsModel }
       #endif
     }
     .defaultSize(width: 650, height: 750)
+  }
+}
+
+@MainActor
+final class GatewayApplicationDelegate: NSObject, NSApplicationDelegate {
+  weak var settingsModel: GatewaySettingsModel?
+  private var terminating = false
+
+  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    guard let settingsModel, settingsModel.hasUnsavedSettings else { return .terminateNow }
+    guard !terminating else { return .terminateLater }
+    terminating = true
+    // 入力直後の終了でも、最後の変更を保存してから終了します。
+    Task {
+      let saved = await settingsModel.flushSettings()
+      terminating = false
+      sender.reply(toApplicationShouldTerminate: saved)
+    }
+    return .terminateLater
   }
 }

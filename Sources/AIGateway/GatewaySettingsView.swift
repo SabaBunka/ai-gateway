@@ -4,7 +4,7 @@ import ServiceManagement
 import SwiftUI
 
 struct GatewaySettingsView: View {
-  @StateObject private var model = GatewaySettingsModel()
+  @ObservedObject var model: GatewaySettingsModel
   @State private var selected = "oauth"
   @State private var apiKey = ""
   private var provider: GatewayProvider? { model.providers.first { $0.id == selected } }
@@ -12,6 +12,17 @@ struct GatewaySettingsView: View {
     Binding(
       get: { model.settings.providers[selected] ?? ProviderPreferences() },
       set: { model.settings.providers[selected] = $0 })
+  }
+  private var modelPreference: Binding<String> {
+    Binding(
+      get: { preference.wrappedValue.model },
+      set: { model in
+        var value = preference.wrappedValue
+        guard value.model != model else { return }
+        value.model = model
+        value.reasoningEffort = ""
+        preference.wrappedValue = value
+      })
   }
   var body: some View {
     Form {
@@ -123,7 +134,7 @@ struct GatewaySettingsView: View {
               .disabled(model.settings.codexPath.isEmpty)
           }.disabled(!model.serviceReady)
           if model.settings.codexPath != model.codexConfiguredPath {
-            Label("パスの変更は未保存です。「共有設定を保存」で反映してください。", systemImage: "pencil.circle")
+            Label("変更したパスを自動保存して反映します。", systemImage: "pencil.circle")
               .foregroundStyle(.orange)
           }
           Text("Codex CLIを利用します。Gateway専用の保存先とKeychainで認証します。")
@@ -132,7 +143,7 @@ struct GatewaySettingsView: View {
       }
       Section("共有の既定設定") {
         Toggle("このProviderを有効にする", isOn: preference.enabled)
-        Picker("既定モデル", selection: preference.model) {
+        Picker("既定モデル", selection: modelPreference) {
           Text("Providerの既定値").tag("")
           ForEach(provider?.models ?? []) { entry in Text(entry.name).tag(entry.id) }
           if !preference.wrappedValue.model.isEmpty,
@@ -141,12 +152,12 @@ struct GatewaySettingsView: View {
             Text(preference.wrappedValue.model).tag(preference.wrappedValue.model)
           }
         }
-        TextField("モデル識別子の自由入力", text: preference.model)
+        TextField("モデル識別子の自由入力", text: modelPreference)
         Picker("既定推論レベル", selection: preference.reasoningEffort) {
           Text("自動").tag("")
           ForEach(efforts, id: \.self) { Text($0).tag($0) }
         }
-        Button("共有設定を保存") { model.saveSettings() }.disabled(model.busy.contains("settings"))
+        settingsSaveStatus
         Text("各アプリでモデルや推論レベルを指定すると、そのアプリの設定を優先します。")
           .font(.caption).foregroundStyle(.secondary)
       }.disabled(!model.serviceReady)
@@ -156,8 +167,25 @@ struct GatewaySettingsView: View {
     .frame(minWidth: 650, minHeight: 700)
     .onAppear { model.reload() }
     .onChange(of: selected) { _, _ in apiKey = "" }
-    .onChange(of: preference.wrappedValue.model) { _, _ in
-      preference.wrappedValue.reasoningEffort = ""
+  }
+  @ViewBuilder
+  private var settingsSaveStatus: some View {
+    switch model.settingsSaveState {
+    case .idle:
+      Text("共有設定は変更すると自動保存されます。")
+        .font(.caption).foregroundStyle(.secondary)
+    case .waiting:
+      Label("変更を自動保存します", systemImage: "clock")
+        .foregroundStyle(.secondary)
+    case .saving:
+      ProgressView("共有設定を自動保存中")
+    case .saved:
+      Label("共有設定は自動保存済み", systemImage: "checkmark.circle.fill")
+        .foregroundStyle(.green)
+    case .failed(let message):
+      Label("設定の保存・反映を確認できませんでした。\(message)", systemImage: "exclamationmark.triangle.fill")
+        .foregroundStyle(.red)
+      Button("保存を再試行") { model.retrySettingsSave() }
     }
   }
   private var connectionLabel: String {
