@@ -16,7 +16,12 @@ struct GatewaySettingsView: View {
   var body: some View {
     Form {
       Section("共有サービス") {
-        LabeledContent("状態", value: model.serviceStatus)
+        GatewayStatusCard(
+          title: "サービスの状態", value: model.serviceStatus,
+          symbol: model.serviceReady
+            ? "checkmark.circle.fill"
+            : model.serviceConnection == .failed ? "exclamationmark.triangle.fill" : "clock.fill",
+          color: model.serviceReady ? .green : model.serviceConnection == .failed ? .red : .orange)
         HStack {
           Button("サービスを有効にする") { model.register() }
           Button("状態を更新") { model.reload() }
@@ -24,7 +29,15 @@ struct GatewaySettingsView: View {
           Button("サービスを停止・解除") { model.unregister() }
         }
         if model.busy.contains("status") { ProgressView("サービスに接続中") }
-        if let message = model.message { Text(message).textSelection(.enabled) }
+        if let message = model.message {
+          Label(
+            message,
+            systemImage: model.messageIsError ? "exclamationmark.triangle.fill" : "info.circle.fill"
+          )
+          .font(.body.weight(.medium))
+          .foregroundStyle(model.messageIsError ? Color.red : Color.primary)
+          .textSelection(.enabled)
+        }
         Text("同一MacのアプリからAI接続を共有します。認証情報はクライアントへ渡しません。")
           .font(.caption).foregroundStyle(.secondary)
       }
@@ -34,30 +47,31 @@ struct GatewaySettingsView: View {
           Text("OpenAI API").tag("openai")
           Text("Google Gemini API").tag("gemini")
         }
-        LabeledContent("接続", value: provider?.connected == true ? "接続確認済み" : "未確認")
+        HStack(alignment: .top, spacing: 12) {
+          GatewayStatusCard(
+            title: "Provider接続", value: connectionLabel,
+            symbol: connectionConfirmed
+              ? "checkmark.circle.fill" : "exclamationmark.circle.fill",
+            color: connectionConfirmed ? .green : .orange)
+          GatewayStatusCard(
+            title: selected == "oauth" ? "ChatGPTログイン" : "APIキー", value: authenticationLabel,
+            symbol: authenticationConfirmed
+              ? "person.crop.circle.badge.checkmark" : "person.crop.circle.badge.questionmark",
+            color: authenticationConfirmed ? .green : .orange)
+        }
         if selected == "oauth" {
-          Text(model.account.isEmpty ? "未ログイン" : model.account)
+          if !model.account.isEmpty {
+            Label(model.account, systemImage: "person.crop.circle")
+              .font(.body.weight(.medium)).textSelection(.enabled)
+          }
           HStack {
             Button("ChatGPTでログイン") { model.login() }
             Button("ログアウト") { model.logout() }
             if model.loginID != nil { Button("ログインをキャンセル") { model.cancelLogin() } }
           }
-          .disabled(model.busy.contains("oauth") && model.loginID == nil)
-          HStack {
-            TextField("Codex CLI実行ファイル（空欄は自動検出）", text: $model.settings.codexPath)
-            Button("選択…") {
-              let panel = NSOpenPanel()
-              panel.canChooseDirectories = false
-              panel.allowsMultipleSelection = false
-              if panel.runModal() == .OK, let url = panel.url {
-                model.settings.codexPath = url.path
-              }
-            }
-          }
-          Text("Codex CLIを利用します。Gateway専用の保存先とKeychainで認証します。")
-            .font(.caption).foregroundStyle(.secondary)
+          .disabled(!model.serviceReady || (model.busy.contains("oauth") && model.loginID == nil))
         } else {
-          SecureField("新しいAPIキー", text: $apiKey)
+          SecureField("新しいAPIキー", text: $apiKey).disabled(!model.serviceReady)
           HStack {
             Button("キーを保存・置換") {
               model.saveKey(selected, key: apiKey)
@@ -67,12 +81,55 @@ struct GatewaySettingsView: View {
               model.saveKey(selected, key: "")
               apiKey = ""
             }
-            Text(provider?.configured == true ? "保存済み" : "未設定")
-          }.disabled(model.busy.contains(selected))
+          }.disabled(!model.serviceReady || model.busy.contains(selected))
         }
         Button("接続確認・モデル一覧を更新") { model.refresh(selected) }
-          .disabled(model.busy.contains(selected))
-      }.disabled(!model.serviceReady)
+          .disabled(!model.serviceReady || model.busy.contains(selected))
+      }
+      if selected == "oauth" {
+        Section("Codex CLI実行ファイル") {
+          VStack(alignment: .leading, spacing: 8) {
+            HStack {
+              Text("適用中のパス").font(.headline)
+              Spacer()
+              Text(model.codexPathAutomatic ? "自動検出" : "手動指定")
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 10).padding(.vertical, 4)
+                .background(Color.accentColor.opacity(0.12), in: Capsule())
+            }
+            Text(codexPathLabel)
+              .font(.system(.body, design: .monospaced))
+              .foregroundStyle(model.codexResolvedPath != nil ? Color.primary : Color.secondary)
+              .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            if model.serviceReady && model.codexResolvedPath == nil {
+              Label(
+                "実行可能なCodex CLIが見つかりません。パスを指定して保存してください。",
+                systemImage: "exclamationmark.triangle.fill"
+              )
+              .foregroundStyle(.orange)
+            }
+          }.padding(.vertical, 4)
+          HStack {
+            TextField("手動指定するパス（空欄は自動検出）", text: $model.settings.codexPath)
+            Button("選択…") {
+              let panel = NSOpenPanel()
+              panel.canChooseDirectories = false
+              panel.allowsMultipleSelection = false
+              if panel.runModal() == .OK, let url = panel.url {
+                model.settings.codexPath = url.path
+              }
+            }
+            Button("自動検出に戻す") { model.settings.codexPath = "" }
+              .disabled(model.settings.codexPath.isEmpty)
+          }.disabled(!model.serviceReady)
+          if model.settings.codexPath != model.codexConfiguredPath {
+            Label("パスの変更は未保存です。「共有設定を保存」で反映してください。", systemImage: "pencil.circle")
+              .foregroundStyle(.orange)
+          }
+          Text("Codex CLIを利用します。Gateway専用の保存先とKeychainで認証します。")
+            .font(.caption).foregroundStyle(.secondary)
+        }
+      }
       Section("共有の既定設定") {
         Toggle("このProviderを有効にする", isOn: preference.enabled)
         Picker("既定モデル", selection: preference.model) {
@@ -103,9 +160,60 @@ struct GatewaySettingsView: View {
       preference.wrappedValue.reasoningEffort = ""
     }
   }
+  private var connectionLabel: String {
+    guard model.serviceReady else { return "サービス未接続" }
+    if provider?.enabled == false { return "無効" }
+    if model.busy.contains(selected) { return "確認・処理中" }
+    return provider?.connected == true ? "接続確認済み" : "未確認"
+  }
+  private var connectionConfirmed: Bool {
+    model.serviceReady && provider?.connected == true && provider?.enabled == true
+      && !model.busy.contains(selected)
+  }
+  private var authenticationConfirmed: Bool {
+    model.serviceReady && provider?.configured == true
+      && (selected != "oauth" || !model.busy.contains("oauth"))
+  }
+  private var authenticationLabel: String {
+    guard model.serviceReady else { return "状態未確認" }
+    if selected == "oauth" {
+      if model.loginID != nil { return "ブラウザで認証待ち" }
+      if model.busy.contains("oauth") { return "認証処理中" }
+      return provider?.configured == true ? "ログイン済み" : "未ログイン"
+    }
+    return provider?.configured == true ? "保存済み" : "未設定"
+  }
+  private var codexPathLabel: String {
+    guard model.serviceReady else { return "サービスへの接続後に確認できます" }
+    return model.codexResolvedPath
+      ?? (model.codexConfiguredPath.isEmpty ? "検出されていません" : model.codexConfiguredPath)
+  }
   private var efforts: [String] {
     let id =
       preference.wrappedValue.model.isEmpty ? provider?.defaultModel : preference.wrappedValue.model
     return provider?.models.first { $0.id == id }?.reasoningEfforts ?? []
+  }
+}
+
+private struct GatewayStatusCard: View {
+  let title: String
+  let value: String
+  let symbol: String
+  let color: Color
+
+  var body: some View {
+    HStack(alignment: .top, spacing: 12) {
+      Image(systemName: symbol).font(.title2).foregroundStyle(color)
+      VStack(alignment: .leading, spacing: 5) {
+        Text(title).font(.subheadline).foregroundStyle(.secondary)
+        Text(value).font(.title3.weight(.semibold)).foregroundStyle(color)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      Spacer(minLength: 0)
+    }
+    .padding(14)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(color.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+    .accessibilityElement(children: .combine)
   }
 }

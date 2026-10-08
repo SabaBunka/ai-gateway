@@ -34,14 +34,19 @@ public actor CodexRPCClient: CodexRPC {
   }
 
   public static func executable(path: String) -> URL? {
-    let candidates =
-      path.nilIfEmpty.map { [$0] } ?? [
+    let automaticCandidates =
+      [
         "/opt/homebrew/bin/codex", "/usr/local/bin/codex",
         "/Applications/Codex.app/Contents/Resources/codex",
       ]
       + (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map {
         "\($0)/codex"
       }
+    return executable(path: path, automaticCandidates: automaticCandidates)
+  }
+
+  static func executable(path: String, automaticCandidates: [String]) -> URL? {
+    let candidates = path.nilIfEmpty.map { [$0] } ?? automaticCandidates
     return candidates.first {
       $0.hasPrefix("/") && FileManager.default.isExecutableFile(atPath: $0)
     }

@@ -103,6 +103,8 @@ socketがない・接続できない場合は`disconnected`として扱い、Gat
 
 ## Providerと設定
 
+Gateway設定画面では、Codex CLIの「適用中のパス」と自動検出／手動指定の区別を表示する。手動指定欄の編集は「共有設定を保存」で反映し、未保存の入力と適用済みのパスを区別する。実行可能なCLIが見つからない場合は警告する。検出はサービス側の環境で行い、パス情報は管理XPCの`status.codexExecutable`（`configuredPath`・`resolvedPath`・`automatic`）だけに含める。`resolvedPath`は見つからない場合null。外部クライアントの公開socketにはCLIパスを返さない。
+
 | 公開id | 上流 | 認証・モデル | 出力上限 |
 | --- | --- | --- | --- |
 | `oauth` | Codex CLI app-server | ChatGPTサブスク。モデルと推論候補はCLIから取得 | 非対応。`maxOutputTokens`を省略する |

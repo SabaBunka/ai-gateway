@@ -54,10 +54,17 @@ public final class LiveBackend: GatewayBackend, Sendable {
     switch method {
     case "health": return .object(["protocolVersion": .number(Double(GatewayConstants.version))])
     case "status":
+      let configuration = await settings.snapshot()
       return .object([
         "providers": try .encode(await providers()),
-        "settings": try .encode(await settings.snapshot()),
+        "settings": try .encode(configuration),
         "account": await codex.accountInfo(),
+        "codexExecutable": .object([
+          "configuredPath": .string(configuration.codexPath),
+          "resolvedPath": CodexRPCClient.executable(path: configuration.codexPath)
+            .map { .string($0.path) } ?? .null,
+          "automatic": .bool(configuration.codexPath.nilIfEmpty == nil),
+        ]),
       ])
     case "settings.save":
       let value: GatewaySettings = try params.decode()

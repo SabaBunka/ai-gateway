@@ -10,6 +10,10 @@ final class GatewaySettingsModel: ObservableObject {
   @Published var providers: [GatewayProvider] = []
   @Published var account = ""
   @Published var message: String?
+  @Published private(set) var messageIsError = false
+  @Published private(set) var codexConfiguredPath = ""
+  @Published private(set) var codexResolvedPath: String?
+  @Published private(set) var codexPathAutomatic = true
   @Published var busy: Set<String> = []
   @Published var serviceStatus = ""
   @Published var loginID: String?
@@ -22,6 +26,7 @@ final class GatewaySettingsModel: ObservableObject {
   }
   func register() {
     message = nil
+    messageIsError = false
     do {
       let current = try GatewayServiceRegistration.enable(service)
       status()
@@ -30,6 +35,7 @@ final class GatewaySettingsModel: ObservableObject {
       } else if current == .requiresApproval {
         message = "システム設定でAI Gatewayのバックグラウンド実行を許可してから「状態を更新」を押してください。"
       } else {
+        messageIsError = true
         message = "サービスの登録を確認できません。アプリ内のサービス実行ファイルと署名を確認してください。"
       }
     } catch {
@@ -38,6 +44,7 @@ final class GatewaySettingsModel: ObservableObject {
         SMAppService.openSystemSettingsLoginItems()
         message = "システム設定でAI Gatewayのバックグラウンド実行を許可してから「状態を更新」を押してください。"
       } else {
+        messageIsError = true
         message = serviceError("サービスを登録できませんでした", error: error)
       }
     }
@@ -48,9 +55,14 @@ final class GatewaySettingsModel: ObservableObject {
       serviceConnection = .unconfirmed
       providers = []
       account = ""
+      codexResolvedPath = nil
       status()
+      messageIsError = false
       message = "サービスを停止・解除しました。"
-    } catch { message = serviceError("サービスを解除できませんでした", error: error) }
+    } catch {
+      messageIsError = true
+      message = serviceError("サービスを解除できませんでした", error: error)
+    }
   }
   func reload() {
     status()
@@ -59,6 +71,8 @@ final class GatewaySettingsModel: ObservableObject {
       status()
       providers = []
       account = ""
+      codexResolvedPath = nil
+      messageIsError = false
       message =
         service.status == .requiresApproval
         ? "システム設定でAI Gatewayのバックグラウンド実行を許可してください。"
@@ -69,6 +83,10 @@ final class GatewaySettingsModel: ObservableObject {
       let value = try await self.client.perform("status")
       self.providers = try value["providers"].decode()
       self.settings = try value["settings"].decode()
+      let executable = value["codexExecutable"]
+      self.codexConfiguredPath = executable["configuredPath"].string ?? ""
+      self.codexResolvedPath = executable["resolvedPath"].string
+      self.codexPathAutomatic = executable["automatic"].bool ?? true
       let account = value["account"]
       self.account = [account["email"].string, account["planType"].string].compactMap { $0 }.joined(
         separator: " ・ ")
@@ -138,6 +156,7 @@ final class GatewaySettingsModel: ObservableObject {
   }
   private func requireServiceConnection() -> Bool {
     guard serviceReady else {
+      messageIsError = true
       message = "共有サービスに接続できていません。先に「状態を更新」で接続を確認してください。"
       return false
     }
@@ -147,6 +166,7 @@ final class GatewaySettingsModel: ObservableObject {
     guard !busy.contains(key) else { return }
     busy.insert(key)
     message = nil
+    messageIsError = false
     if key == "status" {
       serviceConnection = .connecting
       status()
@@ -159,8 +179,10 @@ final class GatewaySettingsModel: ObservableObject {
           serviceConnection = .connected
           status()
         }
+        messageIsError = false
         message = "完了しました。"
       } catch {
+        messageIsError = true
         let failure = GatewayError.sanitized(error)
         if key == "status"
           || ["management_timeout", "disconnected", "signature_required"].contains(failure.kind)
@@ -168,6 +190,7 @@ final class GatewaySettingsModel: ObservableObject {
           serviceConnection = .failed
           providers = []
           account = ""
+          codexResolvedPath = nil
           status()
         }
         message = failure.message

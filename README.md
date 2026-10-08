@@ -18,6 +18,8 @@ open 'AI Gateway.app'
 
 ChatGPTサブスクにはCodex CLIが必要です。自動検出できない場合はGateway設定で実行ファイルを指定してください。保存先はGateway専用で、通常のCodex設定を引き継ぎません。
 
+設定画面の「Codex CLI実行ファイル」には自動検出／手動指定の区別と「適用中のパス」を表示します。パスは選択・コピーできます。手動指定欄の変更は「共有設定を保存」で反映し、未保存の場合は案内を表示します。サービス、Provider接続、ChatGPTログイン／APIキーの状態は色とアイコン付きで強調表示します。
+
 ## クライアント
 
 [外部アプリ向け接続仕様](docs/AI_GATEWAY_INTEGRATION.md)だけでSwift／Rustクライアントを実装できます。Swift接続例は `swift run GatewayExample`、Rust接続例は `cargo run --manifest-path Examples/Rust/Cargo.toml`。
