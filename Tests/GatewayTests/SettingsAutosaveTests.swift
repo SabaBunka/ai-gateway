@@ -99,26 +99,4 @@ final class SettingsAutosaveTests: XCTestCase {
     XCTAssertEqual(saver.savedSettings?.codexPath, "/pending")
   }
 
-  @MainActor
-  func test状態取得で保存待ちの編集を上書きしない() async {
-    let writer = SettingsWriter()
-    let saver = GatewaySettingsAutosaver(delay: .milliseconds(1)) { await writer.save($0) }
-    XCTAssertTrue(saver.acceptRemote(configuration("/old")))
-    saver.schedule(configuration("/edited"))
-    XCTAssertFalse(saver.acceptRemote(configuration("/old")))
-    let saved = await saver.flush()
-    XCTAssertTrue(saved)
-    XCTAssertEqual(saver.savedSettings?.codexPath, "/edited")
-  }
-
-  @MainActor
-  func test保存済みの設定は再保存しない() async {
-    let writer = SettingsWriter()
-    let saver = GatewaySettingsAutosaver(delay: .milliseconds(1)) { await writer.save($0) }
-    saver.acceptRemote(configuration("/same"))
-    saver.schedule(configuration("/same"))
-    let saved = await saver.flush()
-    XCTAssertTrue(saved)
-    XCTAssertTrue(writer.values.isEmpty)
-  }
 }

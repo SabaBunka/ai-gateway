@@ -44,10 +44,11 @@ final class SettingsModelAutosaveTests: XCTestCase {
     fixture.settings.codexPath = "/stored/codex"
     let model = GatewaySettingsModel(
       perform: { try fixture.perform($0, params: $1) }, status: { .enabled })
+    XCTAssertFalse(model.serviceReady)
     model.reload()
     try await waitForStatus(model)
+    XCTAssertTrue(model.serviceReady)
     XCTAssertEqual(model.settings, fixture.settings)
-    XCTAssertEqual(model.settings.providers["oauth"]?.reasoningEffort, "medium")
     XCTAssertFalse(model.hasUnsavedSettings)
     XCTAssertEqual(fixture.saves, 0)
     XCTAssertEqual(model.settingsSaveState, .saved)

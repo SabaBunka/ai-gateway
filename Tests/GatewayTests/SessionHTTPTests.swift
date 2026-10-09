@@ -17,7 +17,7 @@ private final class StreamURLProtocol: URLProtocol {
     let body =
       request.url!.path == "/long"
       ? String(repeating: "data: {\"text\":\"長\"}\n\n", count: 100)
-      : "data: {\"text\":\"日本語\"}\r\n\r\ndata: {\"text\":\"次\"}\n\n"
+      : ": heartbeat\r\nevent: output\r\ndata: {\"text\":\r\ndata: \"日本語\"}\r\n\r\ndata: {\"text\":\"次\"}\n\ndata: [DONE]\n\n"
     deliver(Array(body.utf8), offset: 0)
   }
   private func deliver(_ bytes: [UInt8], offset: Int) {
@@ -54,16 +54,7 @@ final class SessionHTTPTests: XCTestCase {
     configuration.protocolClasses = [StreamURLProtocol.self]
     return SessionHTTP(session: URLSession(configuration: configuration))
   }
-  func test実URLSessionの分割streamを順序通り配送する() async throws {
-    let http = http()
-    let received = HTTPEvents()
-    try await http.events(URLRequest(url: URL(string: "https://fixture.invalid/short")!)) {
-      await received.append($0)
-    }
-    let values = await received.values
-    XCTAssertEqual(values.map { $0["text"].string }, ["日本語", "次"])
-  }
-  func testHTTP要求のcancelで共有セッションを終了しない() async throws {
+  func test個別cancel後も実URLSessionの分割streamを順序通り配送する() async throws {
     let http = http()
     let received = HTTPEvents()
     let long = Task {
@@ -80,6 +71,6 @@ final class SessionHTTPTests: XCTestCase {
     } catch {}
     try await short
     let values = await received.values
-    XCTAssertEqual(values.count, 2)
+    XCTAssertEqual(values.map { $0["text"].string }, ["日本語", "次"])
   }
 }

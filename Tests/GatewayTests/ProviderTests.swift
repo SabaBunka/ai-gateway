@@ -131,23 +131,6 @@ final class ProviderTests: XCTestCase {
       XCTFail("未完了を拒否すること")
     } catch { XCTAssertEqual((error as? GatewayError)?.kind, "incomplete") }
   }
-  func testSSEの複数data行とコメントを処理する() throws {
-    var parser = SSERecord()
-    XCTAssertNil(try parser.feed(": heartbeat"))
-    XCTAssertNil(try parser.feed("event: output"))
-    XCTAssertNil(try parser.feed("data: {\"delta\":"))
-    XCTAssertNil(try parser.feed("data: \"日本語\"}"))
-    XCTAssertEqual(try parser.feed("")?["delta"].string, "日本語")
-    XCTAssertNil(try parser.feed("data: [DONE]"))
-    XCTAssertNil(try parser.feed(""))
-  }
-  func testSSEの分割UTF8と空行とCRLFを保持する() throws {
-    let bytes = Data("data: {\"text\":\"日本語\"}\r\n\r\n: comment\n\ndata: {\"text\":\"次\"}\n\n".utf8)
-    var decoder = SSEBytes()
-    var values: [JSONValue] = []
-    for byte in bytes { if let value = try decoder.feed(byte) { values.append(value) } }
-    XCTAssertEqual(values.map { $0["text"].string }, ["日本語", "次"])
-  }
 
   func testキー変更前の生成を成功として確定しない() async throws {
     let settings = try GatewaySettingsStore(
