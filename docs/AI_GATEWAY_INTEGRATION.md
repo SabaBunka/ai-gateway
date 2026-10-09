@@ -1,19 +1,18 @@
-# AI Gateway - 外部アプリ向け接続仕様書
+# AI Gateway - 外部クライアント向け接続仕様書
 
-外部アプリからAI Gatewayへの接続を実装・保守するコーディングエージェント専用の正規仕様。
+AI Gatewayに接続する外部クライアントのコーディングエージェント向けの正規仕様。接続実装サンプルは [`Examples/`](../Examples/) を参照し、各サンプルの実装範囲を確認して利用する。
 
-## 接続と導入
+## 接続条件
 
-対象はmacOS 15以上の直接配布アプリ。同一ユーザーのUnix domain socketへ接続する。信頼境界はUID単位で、同じUIDのアプリを個別に認可しない。
+同一ユーザーのUnix domain socketへ接続する。信頼境界はUID単位で、同じUIDのアプリを個別に認可しない。
 
 - 接続先: `/private/tmp/ai-gateway-<uid>/gateway.sock`。`<uid>`は`getuid()`の10進表記。
 - 接続前に、親ディレクトリが0700、socketが0600、両方の所有者が自分のUID、symlinkでないことを確認する。接続後もpeer UIDを照合する。
 - 別socketパスは開発・テスト用。別パスでも同じ検証を行う。
-- Providerの認証情報はクライアントへ渡さない。認証・共有設定・CLIパスの変更は、署名要件とUIDを検証する管理XPC経由のGateway設定UIに限定する。クライアントにProvider SDKや管理XPC、Codexプロセスを組み込む必要はない。
+- クライアントには上記パスへのアクセスとUnix domain socket接続が必要。App Sandboxを有効にする場合は、これらの操作が許可されることを確認する。
+- Providerの認証情報はクライアントへ渡さない。認証・共有設定の変更はGateway設定UIで行う。クライアントにProvider SDKや管理XPC、Codexプロセスを組み込む必要はない。
 
-利用前に`AI Gateway.app`を起動し、「サービスを有効にする」、必要なOSの許可、認証設定、「接続確認・モデル一覧を更新」を行う。登録済みサービスは設定アプリ終了後も動作する。ビルド・署名・登録の詳細は[README](../README.md#導入)を参照する。
-
-接続できない場合は設定アプリの起動・許可状態を案内する。アプリはbundle identifier `com.ai-gateway.app`で検索し、インストール先を固定しない。Swiftでは`NSWorkspace.shared.urlForApplication(withBundleIdentifier:)`と`openApplication`を使う。クライアントからサービス登録や認証操作を行わない。
+接続できない場合はGateway設定アプリへ案内する。アプリはbundle identifier `com.ai-gateway.app`で検索し、インストール先を固定しない。Swiftでは`NSWorkspace.shared.urlForApplication(withBundleIdentifier:)`と`openApplication`を使う。クライアントからサービス登録や認証操作を行わない。利用者向けの導入手順は[README](../README.md#導入)を参照する。
 
 ## 通信形式と初期化
 
@@ -25,7 +24,6 @@
 | フレーム | LFを除き8MiBまで。送受信とも上限を適用する |
 | 同時処理 | 64要求／接続。`generate`・`providers.list`・`conversations.delete`が対象 |
 | 会話・接続 | 64会話／接続、128接続／サービス |
-| バッファ | 送信高水位1MiB、受信キュー64フレーム。滞った接続は失効する場合がある |
 
 接続ごとに最初に1回だけ`initialize`を送り、成功後に他の要求を送る。
 
@@ -50,15 +48,15 @@
 
 `GatewayProvider`の必須フィールドは`id`・`name` string、`configured`・`connected`・`enabled`・`supportsOutputLimit` bool、`models`配列。`defaultModel`・`defaultReasoningEffort`は任意のstring。各modelは`id`・`name` string、`reasoningEfforts` string配列、`isDefault` boolを持つ。
 
-| 公開id | 認証・上流 | 出力上限 |
+| 公開id | Provider | 出力上限 |
 | --- | --- | --- |
-| `openai` | Gatewayに保存したAPIキー／OpenAI Responses API | 対応。省略時16384 |
-| `gemini` | Gatewayに保存したAPIキー／Gemini SSE | 対応。省略時16384 |
-| `oauth` | ChatGPTサブスク／Codex CLI app-server（Gateway側にCLIが必要） | 非対応。`maxOutputTokens`を省略する |
+| `openai` | OpenAI API | 対応。省略時16384 |
+| `gemini` | Google Gemini API | 対応。省略時16384 |
+| `oauth` | ChatGPTサブスク | 非対応。`maxOutputTokens`を省略する |
 
-モデル一覧・接続状態はプロセス内のキャッシュ。起動直後や更新中は一覧が空の場合があるため、再取得できるUIを用意する。API Providerの`configured`はAPIキーの存在、`connected`はモデル取得または生成を検証済みの状態。OAuthでは両方とも取得済みChatGPTアカウントの存在を示し、モデル取得完了を意味しない。これらは`enabled`とは独立し、次回生成の成功保証ではない。
+起動直後や更新中はモデル一覧が空の場合があるため、再取得できるUIを用意する。API Providerの`configured`はAPIキーが設定済み、`connected`はモデル取得または生成を検証済みの状態。OAuthでは両方ともChatGPTアカウントを認証済みの状態を示し、モデル取得完了を意味しない。これらは`enabled`とは独立し、次回生成の成功保証ではない。
 
-`model`・`reasoningEffort`は省略または空白を除いて空文字なら共有既定値を使う。明示指定は要求ごとの上書きで、共有設定へ保存しない。既定モデルも未指定なら、APIでは一覧の先頭、OAuthではCLIの既定モデル（なければ先頭）を使う。選択できなければ`model_unavailable`。
+`model`・`reasoningEffort`は省略または空白を除いて空文字なら共有既定値を使う。明示指定は要求ごとの上書きで、共有設定へ保存しない。既定モデルも未指定なら、APIでは一覧の先頭、OAuthでは`isDefault`がtrueのモデル（なければ先頭）を使う。選択できなければ`model_unavailable`。
 
 自由入力モデルも指定できるが、上流が拒否する場合がある。推論値はmodelの`reasoningEfforts`から選び、空配列なら省略する。未確認の推論値は共有既定値も含め`unsupported_option`になる。出力上限は`supportsOutputLimit`を確認する。モデルの利用権限・上限・rate limitは上流が適用する。
 
@@ -91,7 +89,7 @@
 
 ## 会話・並行処理・終了
 
-- 常時1つの受信ループで、応答は`id`、イベントは`params.requestID`別に配送する。異なる要求の応答・イベントは交互に届く。送信の排他は1フレームの書き込み中だけ保持し、生成完了を待つ間は保持しない。
+- 常時1つの受信ループで、応答は`id`、イベントは`params.requestID`別に配送する。異なる要求の応答・イベントは交互に届く。送信の排他は1フレームの書き込み中だけ保持し、生成完了を待つ間は保持しない。送受信が滞ると接続が失効する場合があるため、UI処理などで受信を止めない。
 - 会話IDなしの生成は独立する。IDありでは成功したmessagesと応答を引き継ぐため、その回の新しいmessagesだけを送る。履歴を自前で渡す場合はIDを省略する。
 - 会話IDは接続に所有され、他接続から使えない。機能・ウィンドウ・ドキュメントごとに分ける。同一会話の同時生成は`conversation_busy`。異なる会話や会話なしの生成は並行できる。
 - 履歴は、要求のprovider・model・reasoningEffort・instructions変更、保持messages件数÷2（整数除算）が今回の`maxTurns`以上、開始した生成の失敗・cancel、成功後のtext合計がUTF-8で4MiB超でリセットする。開始前の拒否は会話を変更しない。model・推論の比較では省略と空文字を区別する。共有既定値だけの変更時に履歴を確実に破棄するには会話を作り直す。
@@ -117,7 +115,7 @@ Swift SDKでは、socketの親ディレクトリの不存在・所有者・権�
 
 ## クライアント実装と検証
 
-SwiftPMでは`.package(path: "../ai-gateway")`を追加し、クライアントtargetの依存に`.product(name: "GatewayClient", package: "ai-gateway")`と`.product(name: "GatewayProtocol", package: "ai-gateway")`を宣言する。
+同梱Swift SDKを利用するtargetはmacOS 15以上を指定する。SwiftPMでは`.package(path: "../ai-gateway")`を追加し、クライアントtargetの依存に`.product(name: "GatewayClient", package: "ai-gateway")`と`.product(name: "GatewayProtocol", package: "ai-gateway")`を宣言する。
 
 ```swift
 import GatewayClient
@@ -133,14 +131,6 @@ await client.disconnect()
 
 `GatewayClient`は初期化と受信配送を行い、アプリ内で再利用できる。Provider一覧は`providers()`、会話は`createConversation()`／`deleteConversation(_:)`、生成の中止は呼び出し元Taskの`cancel()`を使う。Taskのcancelは共有接続を閉じない。stream通知は`generate(_:onEvent:)`で受け、UI更新をMainActorへ配送する際は要求の所有者と更新順序を確認する。
 
-Rust／TauriではTokioの`UnixStream`を使い、上記の受信配送をreader taskと要求ID→応答sender／イベントchannelのmapで実装する。同梱の[Examples/Rust](../Examples/Rust/src/main.rs)は単一要求の接続例で、並行配送・キャンセル・再接続は実装していない。引数なしでProvider一覧、`<provider> <text>`でstream生成、先頭の`--socket <path>`でテスト用パスを指定できる。途中テキストの後に最終resultをJSONで表示する。
+Rust／TauriではTokioの`UnixStream`を使い、上記の受信配送をreader taskと要求ID→応答sender／イベントchannelのmapで実装する。同梱の[Examples/Rust](../Examples/Rust/src/main.rs)は単一要求の接続例で、並行配送・キャンセル・再接続は実装していない。Swiftの接続例は[GatewayExample](../Sources/GatewayExample/main.swift)、実行手順は[READMEのクライアント](../README.md#クライアント)を参照する。
 
-以下のサンプルコマンドは、AI Gatewayリポジトリのルートで実行する。
-
-```sh
-swift run GatewayExample
-swift run GatewayExample openai こんにちは
-cargo run --manifest-path Examples/Rust/Cargo.toml -- openai こんにちは
-```
-
-最低限、同一接続・別クライアントの並行生成、片方だけcancel、期限切れ、切断後の再接続と旧会話ID拒否、分割UTF-8・改行・フレーム上限、失敗した途中結果を履歴へ保存しないことを検証する。fixture・実IPCの手順は[READMEの検証](../README.md#検証)を参照する。実アカウントの生成・OSの許可・配布署名は別途実機で確認する。
+外部クライアントでは、最低限、同一接続・別クライアントの並行生成、片方だけcancel、期限切れ、切断後の再接続と旧会話ID拒否、分割UTF-8・改行・フレーム上限、失敗した途中結果を履歴へ保存しないことを検証する。Gateway側のfixture・実IPCの検証手順は[READMEの検証](../README.md#検証)を参照する。

@@ -1,16 +1,42 @@
 # AI Gateway 開発指示
 
-- 外部クライアントに影響する変更時は、[外部アプリ向け接続仕様書](docs/AI_GATEWAY_INTEGRATION.md)も同時更新する。他プロジェクトを開発中のコーディングエージェントが接続仕様書を参照するだけで接続実装できるよう、必要十分かつ簡潔に記す。既存の説明へ統合して重複を整理し、完全なコード・ビルド手順・管理UIの詳細は `Examplesフォルダ以下` や `README.md` を参照する。
+## 外部クライアントのコーディングエージェント向けのドキュメントの整合性を常に保つ
+
+- 外部クライアントに影響する変更は、[外部クライアント向け接続仕様書](docs/AI_GATEWAY_INTEGRATION.md)、`Examplesフォルダ下` も同時更新する。
+- `外部クライアント向け接続仕様書`:
+  - 他プロジェクトのコーディングエージェントが仕様書だけで接続を実装・保守・検証できるよう、クライアントの実装や判断に必要な情報のみ簡潔に記し、既存の説明へ統合して重複を整理する。
+  - クライアントに必要な条件とAI Gateway本体の要件と混同しないこと。
+- `Examplesフォルダ下`:
+  - AI Gatewayに接続する外部クライアントのコーディングエージェント向けの接続実装サンプル。
+
+## 責務分離
+
 - 公開契約は `GatewayProtocol`、通信は `GatewayTransport`、外部Swiftクライアントは `GatewayClient`、Provider・認証は `GatewayCore` に置く。SwiftUI・AppKitを公開契約や生成コアへ持ち込まない。
 - 管理XPCの契約・クライアント・サービス登録・設定保存の制御は `GatewayManagement`、設定UIは `AIGateway`、サービスの起動と管理XPCの受付は `AIGatewayService` に置く。
+
+## 生成・キャンセル
+
 - 生成要求は独立したTaskで処理し、実行の排他は同一会話に限る。サービス全体・Provider全体の生成ロック、MainActor上の通信解析、要求ごとのHTTPセッション生成は禁止。
 - cancel・切断・期限切れは対象要求だけに伝播する。通常のcancelでHTTPセッションやCodexプロセス全体を終了しない。
+
+## セキュリティ・データ管理
+
 - 外部ソケットでは認証情報の取得・変更、任意URL・CLIパスの指定を受け付けない。管理操作は署名要件を検証したGateway設定UIからのXPCに限定する。
 - キー・トークン・ログインURL・上流の生レスポンス・入力出力全文をログへ出さない。保存済みAPIキーをUIへ読み返さない。
-- 開発中のため旧形式・旧キー・旧保存先への互換処理やデータ移行を追加しない。既存ユーザーデータを自動削除しない。
-- 変更したSwiftファイルだけを、ルートの `.swift-format` を使って `xcrun swift-format format --in-place --configuration .swift-format` で整形する。
+- 旧形式・旧キー・旧保存先への互換処理やデータ移行を追加しない。既存ユーザーデータを自動削除しない。
+
+## 整形・テスト
+
+- 個人用途のアプリのため、テストコードは主要な動作と変更に伴う重要な不具合を確認できる必要最小限にとどめる。網羅性や厳密さを過度に追求せず、軽微な変更に対する不要なテスト追加や複雑なテスト基盤の導入を避ける。
+- 変更したSwiftファイルだけを、ルートの設定で整形する：`xcrun swift-format format --in-place --configuration .swift-format`。
 - テストは `CLANG_MODULE_CACHE_PATH=/private/tmp/ai-gateway-clang-module-cache swift test --disable-sandbox`。実Keychain・個人のCodex設定・UserDefaultsへ書かず、メモリ保存と一時ディレクトリを注入する。
-- Rust接続例の変更時は `cargo fmt --manifest-path Examples/Rust/Cargo.toml` と `cargo test --locked --manifest-path Examples/Rust/Cargo.toml` を実行し、 `外部アプリ向け接続仕様書` との整合性も確認する。実IPCはビルド済みバイナリの絶対パスを `AI_GATEWAY_RUST_EXAMPLE` に指定してSwiftテストを実行する。実行例と検証手順は[README](README.md)を参照する。
+- Rust接続例の変更時は `cargo fmt --manifest-path Examples/Rust/Cargo.toml` と `cargo test --locked --manifest-path Examples/Rust/Cargo.toml` を実行し、接続仕様書との整合性を確認する。実IPCの検証は、ビルド済みバイナリの絶対パスを `AI_GATEWAY_RUST_EXAMPLE` に指定してSwiftテストを実行する。詳細は [README](README.md) を参照する。
+
+## 開発環境・起動・配布
+
 - 開発環境はmacOS 15以上・Swift 6.2以上。`Scripts/build-app.sh` で設定アプリ・サービスを同梱し、署名とLaunchAgent登録は実機で確認する。配布対象は非Sandboxアプリ。
 - サービス単独起動は `swift run AIGatewayService --foreground`。管理XPCを利用する設定アプリは署名済み `.app` から起動する。`--no-discovery`・`--verify-service`・`--restart-service` はdebugビルド限定。
-- コミットメッセージは日本語のConventional Commits形式。関係のない変更を混ぜず、公開仕様・対応テストを同じコミットに含める。
+
+## コミット
+
+- コミットメッセージは日本語のConventional Commits形式。公開仕様・対応テストを同じコミットに含める。

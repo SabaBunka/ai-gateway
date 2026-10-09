@@ -25,7 +25,7 @@ debugビルドでは`'AI Gateway.app/Contents/MacOS/AIGateway' --verify-service`
 
 ## クライアント
 
-外部アプリとの接続に関する詳細は、[外部アプリ向け接続仕様書](docs/AI_GATEWAY_INTEGRATION.md)を参照してください。同梱の接続例は以下で実行できます。
+外部クライアントとの接続に関する詳細は、[外部クライアント向け接続仕様書](docs/AI_GATEWAY_INTEGRATION.md)を参照してください。同梱の接続例は以下で実行できます。
 
 ```sh
 swift run GatewayExample
