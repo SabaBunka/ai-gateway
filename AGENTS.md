@@ -1,7 +1,7 @@
 # AI Gateway 開発指示
 
 - チャットでの応答とソースコードのコメントは日本語で書く。
-- 外部クライアントに影響する変更は `docs/AI_GATEWAY_INTEGRATION.md` も必ず同時に更新する。この文書だけで別プロジェクトから接続実装を完了できる状態を保つ。
+- 外部クライアントに影響する変更時は、 [外部アプリ向け接続仕様](docs/AI_GATEWAY_INTEGRATION.md) を必ず同時更新し、この文書だけで他プロジェクトから接続実装できる状態を保つ。
 - 公開契約は `GatewayProtocol`、通信は `GatewayTransport`、外部Swiftクライアントは `GatewayClient`、Provider・認証は `GatewayCore` に置く。SwiftUI・AppKitを公開契約や生成コアへ持ち込まない。
 - 生成要求は独立したTaskで処理する。サービス全体・Provider全体の生成ロック、MainActor上の通信解析、要求ごとのHTTPセッション生成は禁止。同一会話の重複実行だけを拒否する。
 - cancel・切断・期限切れは対象要求だけに伝播する。通常のcancelでHTTPセッションやCodexプロセス全体を終了しない。
