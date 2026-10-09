@@ -45,10 +45,7 @@ async fn write_frame<W: AsyncWrite + Unpin>(
     Ok(())
 }
 
-fn response_result<'a>(
-    value: &'a Value,
-    id: &str,
-) -> Result<&'a Value, Box<dyn std::error::Error>> {
+fn response_result(mut value: Value, id: &str) -> Result<Value, Box<dyn std::error::Error>> {
     if value["id"] != id
         || value.get("method").is_some()
         || value.get("result").is_some() == value.get("error").is_some()
@@ -61,7 +58,29 @@ fn response_result<'a>(
             .unwrap_or("Gatewayの要求に失敗しました")
             .into());
     }
-    Ok(&value["result"])
+    Ok(value["result"].take())
+}
+
+// 単一要求の通知と終端応答を処理し、IDの不一致もエラーとして終了します。
+async fn read_reply<R: AsyncBufRead + Unpin>(
+    reader: &mut R,
+    id: &str,
+    mut on_text: impl FnMut(&str) -> std::io::Result<()>,
+) -> Result<Value, Box<dyn std::error::Error>> {
+    loop {
+        let value = read_frame(reader).await?;
+        if value.get("method").is_none() {
+            return response_result(value, id);
+        }
+        if value["method"] == "generation.event"
+            && value["params"]["requestID"] == id
+            && value["params"]["type"] == "text.delta"
+        {
+            if let Some(text) = value["params"]["text"].as_str() {
+                on_text(text)?;
+            }
+        }
+    }
 }
 
 #[tokio::main]
@@ -98,11 +117,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let (read, mut write) = stream.into_split();
     let mut reader = BufReader::new(read);
-    // 書き込みは1フレーム単位。生成の終了を待つロックにはしません。
     let init = json!({"jsonrpc":"2.0","id":"init","method":"initialize","params":{"protocolVersion":1,"clientName":"rust-example"}});
     write_frame(&mut write, &init).await?;
-    let initialized = read_frame(&mut reader).await?;
-    if response_result(&initialized, "init")?["protocolVersion"] != 1 {
+    let initialized = read_reply(&mut reader, "init", |_| Ok(())).await?;
+    if initialized["protocolVersion"] != 1 {
         return Err("初期化に失敗しました".into());
     }
     let request = if args.is_empty() {
@@ -114,19 +132,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }})
     };
     write_frame(&mut write, &request).await?;
-    // 通知と終端応答は同じ受信ループでID別に配送します。
-    loop {
-        let value = read_frame(&mut reader).await?;
-        if value["method"] == "generation.event" && value["params"]["requestID"] == "request" {
-            if let Some(text) = value["params"]["text"].as_str() {
-                print!("{text}");
-                std::io::Write::flush(&mut std::io::stdout())?;
-            }
-        } else if value["id"] == "request" {
-            println!("\n{}", response_result(&value, "request")?);
-            break;
-        }
-    }
+    let result = read_reply(&mut reader, "request", |text| {
+        print!("{text}");
+        std::io::Write::flush(&mut std::io::stdout())
+    })
+    .await?;
+    println!("\n{result}");
     Ok(())
 }
 
@@ -174,8 +185,45 @@ mod tests {
             json!({"id":"init", "result":{}, "error":{}}),
             json!({"id":"init"}),
         ] {
-            assert!(response_result(&value, "init").is_err());
+            assert!(response_result(value, "init").is_err());
         }
+    }
+
+    #[tokio::test]
+    async fn uncorrelated_reply_fails_before_reading_again() {
+        for value in [
+            json!({"jsonrpc":"2.0", "id":"other", "result":{}}),
+            json!({"jsonrpc":"2.0", "error":{"message":"不正な要求"}}),
+        ] {
+            let frame = format!("{value}\n");
+            let error = read_reply(&mut frame.as_bytes(), "request", |_| Ok(()))
+                .await
+                .unwrap_err();
+            assert_eq!(error.to_string(), "Gatewayの応答IDまたは結果形式が不正です");
+        }
+    }
+
+    #[tokio::test]
+    async fn only_matching_deltas_are_delivered_and_final_result_is_preserved() {
+        let values = [
+            json!({"jsonrpc":"2.0", "method":"generation.event", "params":{"requestID":"other", "type":"text.delta", "text":"別要求"}}),
+            json!({"jsonrpc":"2.0", "method":"generation.event", "params":{"requestID":"request", "type":"usage", "text":"不要"}}),
+            json!({"jsonrpc":"2.0", "method":"generation.event", "params":{"requestID":"request", "type":"text.delta", "text":"途中"}}),
+            json!({"jsonrpc":"2.0", "id":"request", "result":{"text":"確定結果"}}),
+        ];
+        let frames = values
+            .iter()
+            .map(|value| format!("{value}\n"))
+            .collect::<String>();
+        let mut text = String::new();
+        let result = read_reply(&mut frames.as_bytes(), "request", |delta| {
+            text.push_str(delta);
+            Ok(())
+        })
+        .await
+        .unwrap();
+        assert_eq!(text, "途中");
+        assert_eq!(result["text"], "確定結果");
     }
 
     #[tokio::test]

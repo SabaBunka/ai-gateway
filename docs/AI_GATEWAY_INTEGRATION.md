@@ -1,6 +1,6 @@
 # AI Gateway - 外部アプリ向け接続仕様書
 
-外部アプリからAI Gatewayへの接続を実装・保守するコーディングエージェント専用の正規仕様。公開契約を変更するコミットでは、この文書も更新する。
+外部アプリからAI Gatewayへの接続を実装・保守するコーディングエージェント専用の正規仕様。
 
 ## 接続と導入
 
@@ -17,11 +17,11 @@
 
 ## 通信形式と初期化
 
-双方向の改行区切りUTF-8 JSON。各行はJSON-RPC 2.0のobjectで、末尾はLF。JSON文字列内の改行はエスケープする。batchと要求側notificationは非対応。
+双方向の改行区切りUTF-8 JSON。各行はJSON-RPC 2.0のobjectで、末尾はLF。JSON文字列内の改行はエスケープする。batchと要求側notificationは非対応。通常の応答は要求と同じ`id`を持ち、`result`か`error`の一方を含む。通知は`id`を持たない。
 
 | 項目 | 制約 |
 | --- | --- |
-| 要求ID | 1〜128 UTF-8 bytesのstring。接続内で一意にする |
+| 要求ID | 1〜128 UTF-8 bytesのstring。接続内で一意にする。処理中のID重複は接続を失効させる |
 | フレーム | LFを除き8MiBまで。送受信とも上限を適用する |
 | 同時処理 | 64要求／接続。`generate`・`providers.list`・`conversations.delete`が対象 |
 | 会話・接続 | 64会話／接続、128接続／サービス |
@@ -44,7 +44,7 @@
 | `generate` | `GatewayGeneration` | `GatewayCompletion` |
 | `cancel` | `{"requestID":"gen-1"}` | `{"accepted":true}`。対象要求が終了済みならfalse |
 | `conversations.create` | `{}` | `{"conversationID":"opaque-id"}` |
-| `conversations.delete` | `{"conversationID":"opaque-id"}` | `{}`。対象の生成をcancelし、後処理完了後に応答 |
+| `conversations.delete` | `{"conversationID":"opaque-id"}` | `{}` |
 
 ### Providerと既定値
 
@@ -56,7 +56,7 @@
 | `gemini` | Gatewayに保存したAPIキー／Gemini SSE | 対応。省略時16384 |
 | `oauth` | ChatGPTサブスク／Codex CLI app-server（Gateway側にCLIが必要） | 非対応。`maxOutputTokens`を省略する |
 
-モデル一覧・接続状態はプロセス内のキャッシュ。起動直後や更新中は一覧が空の場合があるため、再取得できるUIを用意する。API Providerの`configured`はAPIキーの存在、`connected`はモデル取得または生成の成功を示す。OAuthでは両方とも取得済みChatGPTアカウントの存在を示し、モデル取得・生成の成功を保証しない。いずれも`enabled`とは独立し、次回生成の成功保証ではない。
+モデル一覧・接続状態はプロセス内のキャッシュ。起動直後や更新中は一覧が空の場合があるため、再取得できるUIを用意する。API Providerの`configured`はAPIキーの存在、`connected`はモデル取得または生成を検証済みの状態。OAuthでは両方とも取得済みChatGPTアカウントの存在を示し、モデル取得完了を意味しない。これらは`enabled`とは独立し、次回生成の成功保証ではない。
 
 `model`・`reasoningEffort`は省略または空白を除いて空文字なら共有既定値を使う。明示指定は要求ごとの上書きで、共有設定へ保存しない。既定モデルも未指定なら、APIでは一覧の先頭、OAuthではCLIの既定モデル（なければ先頭）を使う。選択できなければ`model_unavailable`。
 
@@ -71,7 +71,7 @@
 | `provider` | string | 必須 | 上記の公開id |
 | `instructions` | string | 必須 | 空文字可 |
 | `messages` | object配列 | 必須 | 1〜1000件。各要素は`role` string（user／assistant）と`text` string。最後はuser |
-| `maxTurns` | int | 必須 | 1〜10000。会話履歴の保持上限 |
+| `maxTurns` | int | 必須 | 1〜10000。会話履歴をリセットする判定値。後述の規則を参照 |
 | `stream` | bool | 必須 | trueで途中通知、falseで最終応答のみ |
 | `timeoutSeconds` | int | 必須 | 1〜600秒 |
 | `model`・`reasoningEffort` | string | 任意 | 上記の選択規則に従う |
@@ -94,9 +94,9 @@
 - 常時1つの受信ループで、応答は`id`、イベントは`params.requestID`別に配送する。異なる要求の応答・イベントは交互に届く。送信の排他は1フレームの書き込み中だけ保持し、生成完了を待つ間は保持しない。
 - 会話IDなしの生成は独立する。IDありでは成功したmessagesと応答を引き継ぐため、その回の新しいmessagesだけを送る。履歴を自前で渡す場合はIDを省略する。
 - 会話IDは接続に所有され、他接続から使えない。機能・ウィンドウ・ドキュメントごとに分ける。同一会話の同時生成は`conversation_busy`。異なる会話や会話なしの生成は並行できる。
-- 履歴は、要求のProvider・model・reasoningEffort・instructions変更、保持messages件数÷2（整数除算）が今回の`maxTurns`以上、開始した生成の失敗・cancel、成功後のtext合計が4MiB超でリセットする。開始前の拒否は会話を変更しない。model・推論の比較では省略と空文字を区別する。共有既定値だけの変更時に履歴を確実に破棄するには会話を作り直す。
-- `cancel`の応答は受付結果。生成要求には別途`cancelled`エラーまたは競合して完了したresultが一度だけ届く。処理枠が埋まっていてもcancelできる。遅い通知・最終応答を受信して廃棄し、他要求の配送を続ける。
-- `conversations.delete`は対象生成の後処理を待つが、他要求の受信・実行を止めない。cancel・期限切れは対象要求だけ、切断はその接続の要求だけを中止する。
+- 履歴は、要求のprovider・model・reasoningEffort・instructions変更、保持messages件数÷2（整数除算）が今回の`maxTurns`以上、開始した生成の失敗・cancel、成功後のtext合計がUTF-8で4MiB超でリセットする。開始前の拒否は会話を変更しない。model・推論の比較では省略と空文字を区別する。共有既定値だけの変更時に履歴を確実に破棄するには会話を作り直す。
+- `cancel`の応答は受付結果。生成要求には別途`cancelled`エラーまたは競合して完了したresultが一度だけ届く。処理枠が埋まっていてもcancelできる。ローカルで待機を終了した要求への遅い通知・最終応答も受信して廃棄し、他要求の配送を続ける。
+- `conversations.delete`は対象生成をcancelし、後処理完了後に応答する。他要求の受信・実行を止めない。cancel・期限切れは対象要求だけ、切断はその接続の要求だけを中止する。
 - 切断・サービス再起動で会話IDは失効する。再接続時はIDを破棄し、生成を自動再送しない。再実行は利用者の操作で行う。
 
 ## エラー
@@ -113,7 +113,7 @@
 - 会話・終了: `conversation_not_found`、`conversation_busy`、`cancelled`、`timeout`。
 - Provider: `authentication_required`、`provider_disabled`、`provider_not_found`、`model_unavailable`、`unsupported_option`、`rate_limited`、`credentials_changed`、`incomplete`、`response_too_large`、`codex_unavailable`、`codex_error`、`upstream_error`。
 
-処理中の要求IDの重複は接続を失効させる。Swift SDKでは接続失敗は通常`disconnected`、socketの親ディレクトリがない場合や所有者・権限の不正は`unsafe_path`になる。検証を省略して接続しない。
+Swift SDKでは、socketの親ディレクトリの不存在・所有者・権限・種類の不正は`unsafe_path`、socket自体の異常や通常の接続失敗は`disconnected`になる。自前のクライアントでも、要求IDのないエラーや予期しないIDの応答を無視して待ち続けない。
 
 ## クライアント実装と検証
 
@@ -124,21 +124,18 @@ import GatewayClient
 import GatewayProtocol
 
 let client = GatewayClient(clientName: "my-app")
-let providers = try await client.providers()
 let completion = try await client.generate(GatewayGeneration(
-  provider: "openai", messages: [.init(role: "user", text: "こんにちは")]
-)) { event in
-  if event.type == "text.delta", let text = event.text {
-    print(text, terminator: "")
-  }
-}
-print(completion.model)
+  provider: "openai", messages: [.init(role: "user", text: "こんにちは")], stream: false
+))
+print(completion.text)
 await client.disconnect()
 ```
 
-`GatewayClient`はアプリ内で再利用でき、次の要求で再接続する。会話は`createConversation()`／`deleteConversation(_:)`、生成の中止は呼び出し元Taskの`cancel()`を使う。Taskのcancelは対象要求だけに伝播し、共有接続を閉じない。UI更新はクライアント側でMainActorへ配送し、要求の所有者と更新順序を確認する。
+`GatewayClient`は初期化と受信配送を行い、アプリ内で再利用できる。Provider一覧は`providers()`、会話は`createConversation()`／`deleteConversation(_:)`、生成の中止は呼び出し元Taskの`cancel()`を使う。Taskのcancelは共有接続を閉じない。stream通知は`generate(_:onEvent:)`で受け、UI更新をMainActorへ配送する際は要求の所有者と更新順序を確認する。
 
-Rust／TauriではTokioの`UnixStream`を使い、reader taskと要求ID→応答sender／イベントchannelのmapで配送する。writerのmutexはフレーム単位にする。単発生成の完全な例は[Examples/Rust](../Examples/Rust/src/main.rs)を参照する。
+Rust／TauriではTokioの`UnixStream`を使い、上記の受信配送をreader taskと要求ID→応答sender／イベントchannelのmapで実装する。同梱の[Examples/Rust](../Examples/Rust/src/main.rs)は単一要求の接続例で、並行配送・キャンセル・再接続は実装していない。引数なしでProvider一覧、`<provider> <text>`でstream生成、先頭の`--socket <path>`でテスト用パスを指定できる。途中テキストの後に最終resultをJSONで表示する。
+
+以下のサンプルコマンドは、AI Gatewayリポジトリのルートで実行する。
 
 ```sh
 swift run GatewayExample
