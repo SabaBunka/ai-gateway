@@ -1,0 +1,63 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": ["--foreground"],
+      "cwd": "${workspaceFolder}",
+      "name": "Debug AIGatewayService（単独起動）",
+      "target": "AIGatewayService",
+      "configuration": "debug",
+      "preLaunchTask": "swift: Build Debug AIGatewayService"
+    },
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": ["--foreground"],
+      "cwd": "${workspaceFolder}",
+      "name": "Release AIGatewayService（単独起動）",
+      "target": "AIGatewayService",
+      "configuration": "release",
+      "preLaunchTask": "swift: Build Release AIGatewayService"
+    },
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "name": "Debug AIGateway（署名済みアプリ）",
+      "program": "${workspaceFolder}/AI Gateway.app/Contents/MacOS/AIGateway",
+      "preLaunchTask": "gateway: Build Debug App"
+    },
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "name": "Release AIGateway（署名済みアプリ）",
+      "program": "${workspaceFolder}/AI Gateway.app/Contents/MacOS/AIGateway",
+      "preLaunchTask": "gateway: Build Release App"
+    },
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "name": "Debug GatewayExample",
+      "target": "GatewayExample",
+      "configuration": "debug",
+      "preLaunchTask": "swift: Build Debug GatewayExample"
+    },
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "name": "Release GatewayExample",
+      "target": "GatewayExample",
+      "configuration": "release",
+      "preLaunchTask": "swift: Build Release GatewayExample"
+    }
+  ]
+}

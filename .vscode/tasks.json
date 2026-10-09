@@ -1,0 +1,21 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "gateway: Build Debug App",
+      "type": "process",
+      "command": "${workspaceFolder}/Scripts/build-app.sh",
+      "args": ["debug"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": "$swiftc"
+    },
+    {
+      "label": "gateway: Build Release App",
+      "type": "process",
+      "command": "${workspaceFolder}/Scripts/build-app.sh",
+      "args": ["release"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": "$swiftc"
+    }
+  ]
+}

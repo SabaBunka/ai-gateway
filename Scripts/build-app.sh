@@ -2,11 +2,15 @@
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+if [ "$#" -gt 1 ]; then
+  printf '%s\n' '使用方法: Scripts/build-app.sh [debug|release]' >&2
+  exit 1
+fi
 configuration="${1:-release}"
 identity="${AI_GATEWAY_CODESIGN_IDENTITY:-Clippika Local Development}"
 case "$configuration" in
   debug|release) ;;
-  *) printf '%s\n' 'Usage: Scripts/build-app.sh [debug|release]' >&2; exit 1 ;;
+  *) printf '%s\n' '使用方法: Scripts/build-app.sh [debug|release]' >&2; exit 1 ;;
 esac
 if [ "$identity" != "-" ] && ! security find-identity -v -p codesigning |
   grep -F -e "\"$identity\"" -e " $identity " >/dev/null; then

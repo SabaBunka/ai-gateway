@@ -1,12 +1,12 @@
 use serde_json::{json, Value};
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 
 const MAX_FRAME: usize = 8 * 1024 * 1024;
 
-async fn read_frame(
-    reader: &mut BufReader<tokio::net::unix::OwnedReadHalf>,
+async fn read_frame<R: AsyncBufRead + Unpin>(
+    reader: &mut R,
 ) -> Result<Value, Box<dyn std::error::Error>> {
     let mut frame = Vec::new();
     loop {
@@ -16,15 +16,52 @@ async fn read_frame(
         }
         let end = bytes.iter().position(|b| *b == b'\n');
         let length = end.map_or(bytes.len(), |n| n + 1);
-        if frame.len() + length > MAX_FRAME + 1 {
+        let payload_length = end.unwrap_or(bytes.len());
+        if frame.len() + payload_length > MAX_FRAME {
             return Err("フレームが上限を超えました".into());
         }
         frame.extend_from_slice(&bytes[..length]);
         reader.consume(length);
         if end.is_some() {
-            return Ok(serde_json::from_slice(&frame)?);
+            let value: Value = serde_json::from_slice(&frame)?;
+            if !value.is_object() || value["jsonrpc"] != "2.0" {
+                return Err("Gatewayの応答形式が不正です".into());
+            }
+            return Ok(value);
         }
     }
+}
+
+async fn write_frame<W: AsyncWrite + Unpin>(
+    writer: &mut W,
+    value: &Value,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut frame = serde_json::to_vec(value)?;
+    if frame.len() > MAX_FRAME {
+        return Err("送信フレームが上限を超えました".into());
+    }
+    frame.push(b'\n');
+    writer.write_all(&frame).await?;
+    Ok(())
+}
+
+fn response_result<'a>(
+    value: &'a Value,
+    id: &str,
+) -> Result<&'a Value, Box<dyn std::error::Error>> {
+    if value["id"] != id
+        || value.get("method").is_some()
+        || value.get("result").is_some() == value.get("error").is_some()
+    {
+        return Err("Gatewayの応答IDまたは結果形式が不正です".into());
+    }
+    if let Some(error) = value.get("error") {
+        return Err(error["message"]
+            .as_str()
+            .unwrap_or("Gatewayの要求に失敗しました")
+            .into());
+    }
+    Ok(&value["result"])
 }
 
 #[tokio::main]
@@ -63,9 +100,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut reader = BufReader::new(read);
     // 書き込みは1フレーム単位。生成の終了を待つロックにはしません。
     let init = json!({"jsonrpc":"2.0","id":"init","method":"initialize","params":{"protocolVersion":1,"clientName":"rust-example"}});
-    write.write_all(format!("{init}\n").as_bytes()).await?;
+    write_frame(&mut write, &init).await?;
     let initialized = read_frame(&mut reader).await?;
-    if initialized["error"].is_object() || initialized["result"]["protocolVersion"] != 1 {
+    if response_result(&initialized, "init")?["protocolVersion"] != 1 {
         return Err("初期化に失敗しました".into());
     }
     let request = if args.is_empty() {
@@ -76,7 +113,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "maxTurns":10,"stream":true,"timeoutSeconds":180
         }})
     };
-    write.write_all(format!("{request}\n").as_bytes()).await?;
+    write_frame(&mut write, &request).await?;
     // 通知と終端応答は同じ受信ループでID別に配送します。
     loop {
         let value = read_frame(&mut reader).await?;
@@ -86,12 +123,64 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 std::io::Write::flush(&mut std::io::stdout())?;
             }
         } else if value["id"] == "request" {
-            if value["error"].is_object() {
-                return Err(value["error"]["message"].to_string().into());
-            }
-            println!("\n{}", value["result"]);
+            println!("\n{}", response_result(&value, "request")?);
             break;
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn accepts_maximum_frame_excluding_lf() {
+        let mut frame = br#"{"jsonrpc":"2.0","result":""}"#.to_vec();
+        frame.resize(MAX_FRAME, b' ');
+        frame.push(b'\n');
+        assert_eq!(read_frame(&mut &frame[..]).await.unwrap()["result"], "");
+    }
+
+    #[tokio::test]
+    async fn rejects_oversized_frame_before_lf() {
+        let frame = vec![b' '; MAX_FRAME + 1];
+        let error = read_frame(&mut &frame[..]).await.unwrap_err();
+        assert_eq!(error.to_string(), "フレームが上限を超えました");
+    }
+
+    #[tokio::test]
+    async fn reads_fragmented_utf8_and_separate_frames() {
+        let frames = "{\"jsonrpc\":\"2.0\",\"result\":\"日本語\\n改行\"}\n{\"jsonrpc\":\"2.0\",\"result\":[]}\n";
+        let mut reader = BufReader::with_capacity(7, frames.as_bytes());
+        assert_eq!(
+            read_frame(&mut reader).await.unwrap()["result"],
+            "日本語\n改行"
+        );
+        assert!(read_frame(&mut reader).await.unwrap()["result"].is_array());
+    }
+
+    #[tokio::test]
+    async fn rejects_batch_and_wrong_protocol_version() {
+        for frame in [b"[]\n".as_slice(), b"{\"jsonrpc\":\"1.0\"}\n".as_slice()] {
+            assert!(read_frame(&mut &frame[..]).await.is_err());
+        }
+    }
+
+    #[test]
+    fn rejects_wrong_id_and_ambiguous_result() {
+        for value in [
+            json!({"id":"other", "result":{}}),
+            json!({"id":"init", "result":{}, "error":{}}),
+            json!({"id":"init"}),
+        ] {
+            assert!(response_result(&value, "init").is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn rejects_oversized_outgoing_frame() {
+        let value = json!({"text":"あ".repeat(MAX_FRAME / 3)});
+        assert!(write_frame(&mut tokio::io::sink(), &value).await.is_err());
+    }
 }

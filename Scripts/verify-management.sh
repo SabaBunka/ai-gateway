@@ -1,6 +1,10 @@
 #!/bin/sh
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+if [ "$#" -ne 0 ]; then
+  printf '%s\n' '使用方法: Scripts/verify-management.sh' >&2
+  exit 1
+fi
 identity="${AI_GATEWAY_CODESIGN_IDENTITY:-Clippika Local Development}"
 app="$root/AI Gateway.app"
 uid=$(id -u)
@@ -13,6 +17,16 @@ if [ -e "$socket" ] || launchctl print "$domain/com.ai-gateway.service" >/dev/nu
 fi
 if [ "$identity" = "-" ]; then
   printf '%s\n' 'この検証には同じ署名証明書で署名したアプリとprobeが必要です。' >&2
+  exit 1
+fi
+if [ ! -f "$app/Contents/Info.plist" ] || [ ! -x "$app/Contents/MacOS/AIGatewayService" ]; then
+  printf '%s\n' '先にScripts/build-app.sh debugで署名済みAI Gateway.appを作成してください。' >&2
+  exit 1
+fi
+if ! security find-identity -v -p codesigning |
+  grep -F -e "\"$identity\"" -e " $identity " >/dev/null; then
+  printf '署名証明書が見つかりません: %s\n' "$identity" >&2
+  printf '%s\n' 'ビルド時と同じAI_GATEWAY_CODESIGN_IDENTITYを指定してください。' >&2
   exit 1
 fi
 configuration=$(/usr/libexec/PlistBuddy -c 'Print :AIGatewayBuildConfiguration' "$app/Contents/Info.plist")
