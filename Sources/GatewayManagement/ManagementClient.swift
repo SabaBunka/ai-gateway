@@ -41,8 +41,9 @@ public actor ManagementClient {
     if let connection { return connection }
     let app = try GatewayCodeIdentity.applicationURL()
     let requirement = try GatewayCodeIdentity.requirement(
-      for: app.appendingPathComponent("Contents/MacOS/AIGatewayService"))
-    let connection = NSXPCConnection(machServiceName: GatewayConstants.managementService)
+      for: app.appendingPathComponent(
+        "Contents/MacOS/\(GatewayManagementConstants.serviceExecutable)"))
+    let connection = NSXPCConnection(machServiceName: GatewayManagementConstants.machServiceName)
     connection.remoteObjectInterface = NSXPCInterface(with: ManagementInterface.self)
     connection.setCodeSigningRequirement(requirement)
     let token = epoch

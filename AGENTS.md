@@ -17,7 +17,9 @@
 ## 責務分離
 
 - 公開契約は `GatewayProtocol`、通信は `GatewayTransport`、外部Swiftクライアントは `GatewayClient`、Provider・認証は `GatewayCore` に置く。SwiftUI・AppKitを公開契約や生成コアへ持ち込まない。
-- 管理XPCの契約・クライアント・サービス登録・設定保存の制御は `GatewayManagement`、設定UIは `AIGateway`、サービスの起動と管理XPCの受付は `AIGatewayService` に置く。
+- サービスとConsoleで共有する設定型は `GatewayConfiguration` に置き、外部クライアント向けの公開契約へ含めない。`GatewayCore` は `GatewayManagement`・Consoleへ依存しない。
+- 管理XPCの契約・クライアント・サービス登録・設定保存要求の制御は `GatewayManagement`、管理UIは `AIGatewayConsole`、サービスの起動と管理XPCの受付・要求の解釈は `AIGatewayService` に置く。
+- `AI Gateway Console.app` にConsoleとサービスを同梱する。Consoleは必要なときだけ起動し、終了時は最後の編集を保存する。Consoleの終了・管理XPC切断でサービスを停止しない。
 
 ## 生成・キャンセル
 

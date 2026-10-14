@@ -10,9 +10,9 @@ AI Gatewayに接続する外部クライアントのコーディングエージ�
 - 接続前に、親ディレクトリが0700、socketが0600、両方の所有者が自分のUID、symlinkでないことを確認する。接続後もpeer UIDを照合する。
 - 別socketパスは開発・テスト用。別パスでも同じ検証を行う。
 - クライアントには上記パスへのアクセスとUnix domain socket接続が必要。App Sandboxを有効にする場合は、これらの操作が許可されることを確認する。
-- Providerの認証情報はクライアントへ渡さない。認証・共有設定の変更はGateway設定UIで行う。クライアントにProvider SDKや管理XPC、Codexプロセスを組み込む必要はない。
+- Providerの認証情報はクライアントへ渡さない。認証・共有設定の変更はAI Gateway Consoleで行う。クライアントにProvider SDKや管理XPC、Codexプロセス、管理用の`GatewayConfiguration`を組み込む必要はない。
 
-接続できない場合はGateway設定アプリへ案内する。アプリはbundle identifier `com.ai-gateway.app`で検索し、インストール先を固定しない。Swiftでは`NSWorkspace.shared.urlForApplication(withBundleIdentifier:)`と`openApplication`を使う。クライアントからサービス登録や認証操作を行わない。利用者向けの導入手順は[README](../README.md#導入)を参照する。
+接続できない場合はAI Gateway Consoleへ案内する。アプリはbundle identifier `com.ai-gateway.console`で検索し、インストール先を固定しない。Swiftでは`NSWorkspace.shared.urlForApplication(withBundleIdentifier:)`と`openApplication`を使う。Consoleの起動だけではサービスは有効化されないため、利用者へ「サービスを有効にする」操作を案内する。Console終了後もサービスは動き続ける。クライアントからサービス登録や認証操作を行わない。利用者向けの導入手順は[README](../README.md#導入)を参照する。
 
 ## 通信形式と初期化
 

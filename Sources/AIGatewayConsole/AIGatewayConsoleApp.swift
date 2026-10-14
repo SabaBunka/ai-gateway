@@ -1,9 +1,10 @@
 import SwiftUI
 
 @main
-struct AIGatewayApp: App {
+struct AIGatewayConsoleApp: App {
   @StateObject private var settingsModel = GatewaySettingsModel()
-  @NSApplicationDelegateAdaptor(GatewayApplicationDelegate.self) private var applicationDelegate
+  @NSApplicationDelegateAdaptor(GatewayConsoleApplicationDelegate.self) private
+    var applicationDelegate
   init() {
     #if DEBUG
       if CommandLine.arguments.contains("--verify-service")
@@ -29,40 +30,59 @@ struct AIGatewayApp: App {
     #endif
   }
   var body: some Scene {
-    WindowGroup("AI Gateway") {
+    Window("AI Gateway Console", id: "console") {
       #if DEBUG
         if CommandLine.arguments.contains("--verify-service")
           || CommandLine.arguments.contains("--restart-service")
         {
           EmptyView()
         } else {
-          GatewaySettingsView(model: settingsModel)
-            .onAppear { applicationDelegate.settingsModel = settingsModel }
+          GatewayConsoleContent(model: settingsModel, applicationDelegate: applicationDelegate)
         }
       #else
-        GatewaySettingsView(model: settingsModel)
-          .onAppear { applicationDelegate.settingsModel = settingsModel }
+        GatewayConsoleContent(model: settingsModel, applicationDelegate: applicationDelegate)
       #endif
     }
     .defaultSize(width: 650, height: 750)
   }
 }
 
+private struct GatewayConsoleContent: View {
+  @ObservedObject var model: GatewaySettingsModel
+  let applicationDelegate: GatewayConsoleApplicationDelegate
+  @Environment(\.openWindow) private var openWindow
+
+  var body: some View {
+    GatewaySettingsView(model: model)
+      .onAppear {
+        applicationDelegate.settingsModel = model
+        applicationDelegate.showConsole = { openWindow(id: "console") }
+      }
+  }
+}
+
 @MainActor
-final class GatewayApplicationDelegate: NSObject, NSApplicationDelegate {
+final class GatewayConsoleApplicationDelegate: NSObject, NSApplicationDelegate {
   weak var settingsModel: GatewaySettingsModel?
+  var showConsole: (() -> Void)?
   private var terminating = false
+
+  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     guard let settingsModel, settingsModel.hasUnsavedSettings else { return .terminateNow }
     guard !terminating else { return .terminateLater }
     terminating = true
     // 入力直後の終了でも、最後の変更を保存してから終了します。
-    Task {
-      let saved = await settingsModel.flushSettings()
-      terminating = false
-      sender.reply(toApplicationShouldTerminate: saved)
-    }
+    Task { await finishTermination { sender.reply(toApplicationShouldTerminate: $0) } }
     return .terminateLater
+  }
+
+  func finishTermination(reply: (Bool) -> Void) async {
+    let saved = await settingsModel?.flushSettings() ?? true
+    terminating = false
+    reply(saved)
+    // 最後のウィンドウを閉じた後でも、保存失敗時には編集と再試行の画面を戻します。
+    if !saved { showConsole?() }
   }
 }

@@ -1,0 +1,62 @@
+import Foundation
+import GatewayConfiguration
+import GatewayCore
+import GatewayProtocol
+
+/// 管理XPCの要求をCoreの操作へ変換します。外部ソケットからは利用しません。
+struct ManagementDispatcher: Sendable {
+  let backend: LiveBackend
+
+  func perform(_ method: String, params: JSONValue) async throws -> JSONValue {
+    switch method {
+    case "health": return .object(["protocolVersion": .number(Double(GatewayConstants.version))])
+    case "status":
+      let configuration = await backend.settingsSnapshot()
+      return .object([
+        "providers": try .encode(await backend.providers()),
+        "settings": try .encode(configuration),
+        "account": await backend.accountInfo(),
+        "codexExecutable": .object([
+          "configuredPath": .string(configuration.codexPath),
+          "resolvedPath": CodexRPCClient.executable(path: configuration.codexPath)
+            .map { .string($0.path) } ?? .null,
+          "automatic": .bool(
+            configuration.codexPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty),
+        ]),
+      ])
+    case "settings.save":
+      let value: GatewaySettings = try params.decode()
+      try await backend.saveSettings(value)
+    case "credentials.save":
+      guard let provider = params["provider"].string, let key = params["apiKey"].string else {
+        throw GatewayError.invalidParams
+      }
+      try await backend.saveCredentials(provider: provider, key: key)
+    case "provider.refresh":
+      guard let provider = params["provider"].string else { throw GatewayError.invalidParams }
+      try await backend.refreshProvider(provider)
+    case "oauth.login": return try await backend.login()
+    case "oauth.wait":
+      guard let id = params["loginID"].string else { throw GatewayError.invalidParams }
+      return try await withThrowingTaskGroup(of: JSONValue.self) { group in
+        group.addTask {
+          try await backend.waitForLogin(id)
+          return .object([:])
+        }
+        group.addTask {
+          try await Task.sleep(for: .seconds(300))
+          await backend.cancelLogin(id)
+          throw GatewayError.timeout
+        }
+        defer { group.cancelAll() }
+        return try await group.next()!
+      }
+    case "oauth.cancel":
+      guard let id = params["loginID"].string else { throw GatewayError.invalidParams }
+      await backend.cancelLogin(id)
+    case "oauth.logout": try await backend.logout()
+    default: throw GatewayError("method_not_found", "管理操作が登録されていません。")
+    }
+    return .object([:])
+  }
+}

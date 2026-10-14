@@ -1,6 +1,7 @@
 import AppKit
+import GatewayConfiguration
+import GatewayManagement
 import GatewayProtocol
-import ServiceManagement
 import SwiftUI
 
 struct GatewaySettingsView: View {
@@ -26,7 +27,7 @@ struct GatewaySettingsView: View {
   }
   var body: some View {
     Form {
-      Section("共有サービス") {
+      Section("AI Gateway Service") {
         GatewayStatusCard(
           title: "サービスの状態", value: model.serviceStatus,
           symbol: model.serviceReady
@@ -36,7 +37,7 @@ struct GatewaySettingsView: View {
         HStack {
           Button("サービスを有効にする") { model.register() }
           Button("状態を更新") { model.reload() }
-          Button("システム設定") { SMAppService.openSystemSettingsLoginItems() }
+          Button("システム設定") { GatewayServiceRegistration.openSystemSettings() }
           Button("サービスを停止・解除") { model.unregister() }
         }
         if model.busy.contains("status") { ProgressView("サービスに接続中") }
@@ -49,7 +50,7 @@ struct GatewaySettingsView: View {
           .foregroundStyle(model.messageIsError ? Color.red : Color.primary)
           .textSelection(.enabled)
         }
-        Text("同一MacのアプリからAI接続を共有します。認証情報はクライアントへ渡しません。")
+        Text("Consoleを終了してもサービスは動き続けます。認証情報はクライアントへ渡しません。")
           .font(.caption).foregroundStyle(.secondary)
       }
       Section("Provider") {

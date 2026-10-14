@@ -1,15 +1,20 @@
+import GatewayConfiguration
 import GatewayManagement
 import GatewayProtocol
 import XCTest
 
-@testable import AIGateway
+@testable import AIGatewayConsole
 
 @MainActor
 private final class SettingsManagementFixture {
   var settings = GatewaySettings()
   var saves = 0
+  var failSaving = false
+  var methods: [String] = []
   func perform(_ method: String, params: JSONValue) throws -> JSONValue {
+    methods.append(method)
     if method == "settings.save" {
+      if failSaving { throw GatewayError.disconnected }
       settings = try params.decode()
       saves += 1
       return .object([:])
@@ -73,4 +78,54 @@ final class SettingsModelAutosaveTests: XCTestCase {
     XCTAssertEqual(model.codexConfiguredPath, "/edited/codex")
     XCTAssertEqual(model.settingsSaveState, .saved)
   }
+
+  @MainActor
+  func testConsole終了は最後の編集を保存して管理操作を追加しない() async throws {
+    let fixture = SettingsManagementFixture()
+    let model = GatewaySettingsModel(
+      perform: { try fixture.perform($0, params: $1) }, status: { .enabled })
+    model.reload()
+    try await waitForStatus(model)
+    fixture.methods = []
+    model.settings.codexPath = "/final/codex"
+    let delegate = GatewayConsoleApplicationDelegate()
+    delegate.settingsModel = model
+    delegate.showConsole = { XCTFail("保存成功時にはConsoleを開き直さないこと") }
+    var reply: Bool?
+    await delegate.finishTermination { reply = $0 }
+    XCTAssertEqual(reply, true)
+    XCTAssertFalse(model.hasUnsavedSettings)
+    XCTAssertEqual(fixture.settings.codexPath, "/final/codex")
+    XCTAssertEqual(fixture.methods, ["settings.save", "status"])
+  }
+
+  @MainActor
+  func testConsole終了時の保存失敗は編集を保持して画面を戻す() async throws {
+    let fixture = SettingsManagementFixture()
+    let model = GatewaySettingsModel(
+      perform: { try fixture.perform($0, params: $1) }, status: { .enabled })
+    model.reload()
+    try await waitForStatus(model)
+    fixture.failSaving = true
+    model.settings.codexPath = "/pending/codex"
+    let delegate = GatewayConsoleApplicationDelegate()
+    delegate.settingsModel = model
+    var reply: Bool?
+    var reopened = false
+    delegate.showConsole = {
+      XCTAssertEqual(reply, false)
+      reopened = true
+    }
+    await delegate.finishTermination { reply = $0 }
+    XCTAssertEqual(reply, false)
+    XCTAssertTrue(reopened)
+    XCTAssertTrue(model.hasUnsavedSettings)
+    XCTAssertEqual(model.settings.codexPath, "/pending/codex")
+    fixture.failSaving = false
+    await delegate.finishTermination { reply = $0 }
+    XCTAssertEqual(reply, true)
+    XCTAssertFalse(model.hasUnsavedSettings)
+    XCTAssertEqual(fixture.settings.codexPath, "/pending/codex")
+  }
+
 }

@@ -1,4 +1,5 @@
 import Foundation
+import GatewayConfiguration
 import GatewayProtocol
 
 public enum GatewaySettingsSaveState: Equatable, Sendable {

@@ -33,7 +33,7 @@ public enum GatewayCodeIdentity {
       if url.pathExtension == "app" { return url }
       url.deleteLastPathComponent()
     }
-    throw GatewayError("bundle_required", "管理接続には署名済みのAI Gateway.appが必要です。")
+    throw GatewayError("bundle_required", "管理接続には署名済みのAI Gateway Console.appが必要です。")
   }
   public static func requirement(for url: URL) throws -> String {
     var code: SecStaticCode?

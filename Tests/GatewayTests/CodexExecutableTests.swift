@@ -1,7 +1,9 @@
 import Foundation
+import GatewayConfiguration
 import GatewayProtocol
 import XCTest
 
+@testable import AIGatewayService
 @testable import GatewayCore
 
 private struct EmptyCredentials: CredentialStorage {
@@ -50,9 +52,10 @@ final class CodexExecutableTests: XCTestCase {
     let settings = try GatewaySettingsStore(url: directory.appendingPathComponent("settings.json"))
     var configuration = GatewaySettings()
     configuration.codexPath = manual.path
-    try await settings.save(configuration)
     let backend = LiveBackend(settings: settings, storage: EmptyCredentials())
-    let status = try await backend.manage("status", params: .object([:]))
+    let dispatcher = ManagementDispatcher(backend: backend)
+    _ = try await dispatcher.perform("settings.save", params: .encode(configuration))
+    let status = try await dispatcher.perform("status", params: .object([:]))
     XCTAssertEqual(status["codexExecutable"]["configuredPath"].string, manual.path)
     XCTAssertEqual(status["codexExecutable"]["resolvedPath"].string, manual.path)
     XCTAssertEqual(status["codexExecutable"]["automatic"].bool, false)
@@ -60,8 +63,8 @@ final class CodexExecutableTests: XCTestCase {
     XCTAssertTrue((publicProviders.array ?? []).allSatisfy { $0["codexExecutable"] == .null })
 
     configuration.codexPath = ""
-    try await settings.save(configuration)
-    let automatic = try await backend.manage("status", params: .object([:]))
+    _ = try await dispatcher.perform("settings.save", params: .encode(configuration))
+    let automatic = try await dispatcher.perform("status", params: .object([:]))
     XCTAssertEqual(automatic["codexExecutable"]["configuredPath"].string, "")
     XCTAssertEqual(automatic["codexExecutable"]["automatic"].bool, true)
   }

@@ -8,12 +8,13 @@ let package = Package(
     .library(name: "GatewayClient", targets: ["GatewayClient"]),
     .library(name: "GatewayProtocol", targets: ["GatewayProtocol"]),
     .executable(name: "AIGatewayService", targets: ["AIGatewayService"]),
-    .executable(name: "AIGateway", targets: ["AIGateway"]),
+    .executable(name: "AIGatewayConsole", targets: ["AIGatewayConsole"]),
     .executable(name: "GatewayExample", targets: ["GatewayExample"]),
   ],
   dependencies: [.package(url: "https://github.com/apple/swift-nio.git", from: "2.85.0")],
   targets: [
     .target(name: "GatewayProtocol"),
+    .target(name: "GatewayConfiguration"),
     .target(
       name: "GatewayTransport",
       dependencies: [
@@ -21,14 +22,22 @@ let package = Package(
         .product(name: "NIOCore", package: "swift-nio"),
       ]),
     .target(name: "GatewayClient", dependencies: ["GatewayProtocol", "GatewayTransport"]),
-    .target(name: "GatewayCore", dependencies: ["GatewayProtocol", "GatewayTransport"]),
-    .target(name: "GatewayManagement", dependencies: ["GatewayProtocol"]),
+    .target(
+      name: "GatewayCore",
+      dependencies: ["GatewayProtocol", "GatewayTransport", "GatewayConfiguration"]),
+    .target(name: "GatewayManagement", dependencies: ["GatewayProtocol", "GatewayConfiguration"]),
     .executableTarget(
-      name: "AIGatewayService", dependencies: ["GatewayCore", "GatewayManagement"]),
-    .executableTarget(name: "AIGateway", dependencies: ["GatewayClient", "GatewayManagement"]),
+      name: "AIGatewayService",
+      dependencies: ["GatewayCore", "GatewayManagement", "GatewayConfiguration"]),
+    .executableTarget(
+      name: "AIGatewayConsole",
+      dependencies: ["GatewayProtocol", "GatewayManagement", "GatewayConfiguration"]),
     .executableTarget(name: "GatewayExample", dependencies: ["GatewayClient"]),
     .testTarget(
       name: "GatewayTests",
-      dependencies: ["GatewayCore", "GatewayClient", "GatewayManagement", "AIGateway"]),
+      dependencies: [
+        "GatewayCore", "GatewayClient", "GatewayManagement", "GatewayConfiguration",
+        "AIGatewayConsole", "AIGatewayService",
+      ]),
   ]
 )

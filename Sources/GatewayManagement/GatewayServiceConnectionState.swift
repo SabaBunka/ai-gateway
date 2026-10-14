@@ -1,12 +1,10 @@
-import ServiceManagement
-
 public enum GatewayServiceConnectionState: Sendable {
   case unconfirmed
   case connecting
   case connected
   case failed
 
-  public func description(registration: SMAppService.Status) -> String {
+  public func description(registration: GatewayServiceRegistrationStatus) -> String {
     switch registration {
     case .enabled:
       switch self {
@@ -18,7 +16,7 @@ public enum GatewayServiceConnectionState: Sendable {
     case .requiresApproval: return "システム設定で許可が必要です"
     case .notRegistered: return "未登録"
     case .notFound: return "登録情報なし（有効化で確認）"
-    @unknown default: return "状態不明"
+    case .unknown: return "状態不明"
     }
   }
 }

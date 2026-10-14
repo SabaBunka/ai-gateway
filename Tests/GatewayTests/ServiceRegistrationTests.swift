@@ -1,5 +1,4 @@
 import Foundation
-import ServiceManagement
 import XCTest
 
 @testable import GatewayManagement
@@ -7,7 +6,7 @@ import XCTest
 final class ServiceRegistrationTests: XCTestCase {
   @MainActor
   func test登録記録がない初回状態から登録を実行する() throws {
-    for initial: SMAppService.Status in [.notFound, .notRegistered] {
+    for initial: GatewayServiceRegistrationStatus in [.notFound, .notRegistered] {
       var current = initial
       var registrations = 0
       let result = try GatewayServiceRegistration.enable(
@@ -23,7 +22,7 @@ final class ServiceRegistrationTests: XCTestCase {
 
   @MainActor
   func test登録後に許可が必要ならシステム設定へ案内する() throws {
-    var current = SMAppService.Status.notFound
+    var current = GatewayServiceRegistrationStatus.notFound
     var opened = false
     let result = try GatewayServiceRegistration.enable(
       status: { current }, register: { current = .requiresApproval },

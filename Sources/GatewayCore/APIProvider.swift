@@ -1,4 +1,5 @@
 import Foundation
+import GatewayConfiguration
 import GatewayProtocol
 
 public actor APIProvider {

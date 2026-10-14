@@ -5,7 +5,6 @@ public enum GatewayConstants {
   public static let maxFrameBytes = 8 * 1024 * 1024
   public static let maxRequests = 64
   public static let maxConversations = 64
-  public static let managementService = "com.ai-gateway.management"
 }
 
 public struct GatewayError: Error, Codable, Equatable, Sendable, LocalizedError {

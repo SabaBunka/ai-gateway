@@ -1,3 +1,4 @@
+import GatewayConfiguration
 import GatewayManagement
 import GatewayProtocol
 import XCTest

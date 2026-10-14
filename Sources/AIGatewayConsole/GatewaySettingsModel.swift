@@ -1,8 +1,8 @@
 import AppKit
 import Foundation
+import GatewayConfiguration
 import GatewayManagement
 import GatewayProtocol
-import ServiceManagement
 
 @MainActor
 final class GatewaySettingsModel: ObservableObject {
@@ -28,16 +28,18 @@ final class GatewaySettingsModel: ObservableObject {
   @Published private(set) var serviceConnection = GatewayServiceConnectionState.unconfirmed
   var serviceReady: Bool { registrationStatus == .enabled && serviceConnection == .connected }
   private let client = ManagementClient()
-  private let service = SMAppService.agent(plistName: "com.ai-gateway.service.plist")
+  private let service = GatewayServiceRegistration()
   private var applyingRemoteSettings = false
   private var settingsRevision = 0
   private let performOverride: ((String, JSONValue) async throws -> JSONValue)?
-  private let statusOverride: (() -> SMAppService.Status)?
-  private var registrationStatus: SMAppService.Status { statusOverride?() ?? service.status }
+  private let statusOverride: (() -> GatewayServiceRegistrationStatus)?
+  private var registrationStatus: GatewayServiceRegistrationStatus {
+    statusOverride?() ?? service.status
+  }
 
   init(
     perform: ((String, JSONValue) async throws -> JSONValue)? = nil,
-    status: (() -> SMAppService.Status)? = nil
+    status: (() -> GatewayServiceRegistrationStatus)? = nil
   ) {
     self.performOverride = perform
     self.statusOverride = status
@@ -65,7 +67,7 @@ final class GatewaySettingsModel: ObservableObject {
     message = nil
     messageIsError = false
     do {
-      let current = try GatewayServiceRegistration.enable(service)
+      let current = try service.enable()
       status()
       if current == .enabled {
         reload()
@@ -78,7 +80,7 @@ final class GatewaySettingsModel: ObservableObject {
     } catch {
       status()
       if registrationStatus == .requiresApproval {
-        SMAppService.openSystemSettingsLoginItems()
+        GatewayServiceRegistration.openSystemSettings()
         message = "システム設定でAI Gatewayのバックグラウンド実行を許可してから「状態を更新」を押してください。"
       } else {
         messageIsError = true
@@ -94,7 +96,7 @@ final class GatewaySettingsModel: ObservableObject {
       return
     }
     do {
-      try service.unregister()
+      try service.disable()
       serviceConnection = .unconfirmed
       providers = []
       account = ""
