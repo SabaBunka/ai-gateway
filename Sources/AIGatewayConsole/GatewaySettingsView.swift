@@ -147,15 +147,8 @@ struct GatewaySettingsView: View {
       }
       Section("共有の既定設定") {
         Toggle("このProviderを有効にする", isOn: preference.enabled)
-        Picker("既定モデル", selection: modelPreference) {
-          Text("Providerの既定値").tag("")
-          ForEach(provider?.models ?? []) { entry in Text(entry.name).tag(entry.id) }
-          if !preference.wrappedValue.model.isEmpty,
-            !(provider?.models ?? []).contains(where: { $0.id == preference.wrappedValue.model })
-          {
-            Text(preference.wrappedValue.model).tag(preference.wrappedValue.model)
-          }
-        }
+        GatewayModelPicker(models: provider?.models ?? [], selection: modelPreference)
+          .id(selected)
         TextField("モデル識別子の自由入力", text: modelPreference)
         Picker("既定推論レベル", selection: preference.reasoningEffort) {
           Text("自動").tag("")
@@ -167,6 +160,7 @@ struct GatewaySettingsView: View {
       }.disabled(!model.serviceReady)
     }
     .formStyle(.grouped)
+    .textFieldStyle(.roundedBorder)
     .frame(minWidth: 650, minHeight: 700)
     .onAppear { model.reload() }
     .onChange(of: selected) { _, _ in apiKey = "" }
