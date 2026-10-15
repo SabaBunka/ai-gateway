@@ -1,7 +1,7 @@
 import Foundation
 
 public enum GatewayConstants {
-  public static let version = 1
+  public static let version = 2
   public static let maxFrameBytes = 8 * 1024 * 1024
   public static let maxRequests = 64
   public static let maxConversations = 64
@@ -34,13 +34,16 @@ public struct GatewayModel: Codable, Equatable, Sendable, Identifiable {
   public let name: String
   public let reasoningEfforts: [String]
   public let isDefault: Bool
+  public let supportsWebSearch: Bool?
   public init(
-    id: String, name: String? = nil, reasoningEfforts: [String] = [], isDefault: Bool = false
+    id: String, name: String? = nil, reasoningEfforts: [String] = [], isDefault: Bool = false,
+    supportsWebSearch: Bool? = nil
   ) {
     self.id = id
     self.name = name ?? id
     self.reasoningEfforts = reasoningEfforts
     self.isDefault = isDefault
+    self.supportsWebSearch = supportsWebSearch
   }
 }
 
@@ -54,10 +57,12 @@ public struct GatewayProvider: Codable, Equatable, Sendable, Identifiable {
   public var defaultModel: String?
   public var defaultReasoningEffort: String?
   public let supportsOutputLimit: Bool
+  public let supportsWebSearch: Bool
   public init(
     id: String, name: String, configured: Bool = false, connected: Bool = false,
     enabled: Bool = true, models: [GatewayModel] = [], defaultModel: String? = nil,
-    defaultReasoningEffort: String? = nil, supportsOutputLimit: Bool = true
+    defaultReasoningEffort: String? = nil, supportsOutputLimit: Bool = true,
+    supportsWebSearch: Bool = false
   ) {
     self.id = id
     self.name = name
@@ -68,6 +73,7 @@ public struct GatewayProvider: Codable, Equatable, Sendable, Identifiable {
     self.defaultModel = defaultModel
     self.defaultReasoningEffort = defaultReasoningEffort
     self.supportsOutputLimit = supportsOutputLimit
+    self.supportsWebSearch = supportsWebSearch
   }
 }
 
@@ -106,11 +112,12 @@ public struct GatewayGeneration: Codable, Equatable, Sendable {
   public var maxTurns: Int
   public var stream: Bool
   public var timeoutSeconds: Int
+  public var webSearch: Bool
   public init(
     provider: String, model: String? = nil, reasoningEffort: String? = nil,
     instructions: String = "", messages: [GatewayMessage], maxOutputTokens: Int? = nil,
     conversationID: String? = nil, maxTurns: Int = 10, stream: Bool = true,
-    timeoutSeconds: Int = 180
+    timeoutSeconds: Int = 180, webSearch: Bool = false
   ) {
     self.provider = provider
     self.model = model
@@ -122,6 +129,7 @@ public struct GatewayGeneration: Codable, Equatable, Sendable {
     self.maxTurns = maxTurns
     self.stream = stream
     self.timeoutSeconds = timeoutSeconds
+    self.webSearch = webSearch
   }
 }
 
@@ -132,9 +140,11 @@ public struct GatewayCompletion: Codable, Equatable, Sendable {
   public let model: String
   public let reasoningEffort: String?
   public let usage: GatewayUsage?
+  public let webSearch: GatewayWebSearchResult?
   public init(
     text: String, provider: String, authentication: String, model: String,
-    reasoningEffort: String? = nil, usage: GatewayUsage? = nil
+    reasoningEffort: String? = nil, usage: GatewayUsage? = nil,
+    webSearch: GatewayWebSearchResult? = nil
   ) {
     self.text = text
     self.provider = provider
@@ -142,6 +152,7 @@ public struct GatewayCompletion: Codable, Equatable, Sendable {
     self.model = model
     self.reasoningEffort = reasoningEffort
     self.usage = usage
+    self.webSearch = webSearch
   }
 }
 

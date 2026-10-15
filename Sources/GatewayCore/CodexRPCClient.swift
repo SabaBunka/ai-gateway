@@ -93,6 +93,7 @@ public actor CodexRPCClient: CodexRPC {
     process.arguments = [
       "app-server", "--listen", "stdio://",
       "-c", "cli_auth_credentials_store=\"keyring\"", "-c", "forced_login_method=\"chatgpt\"",
+      // 起動時は無効とし、生成ごとのthread/startのconfigで検索を許可します。
       "-c", "project_doc_max_bytes=0", "-c", "web_search=\"disabled\"",
       "-c", "features.shell_tool=false", "-c", "features.unified_exec=false",
       "-c", "features.apply_patch_freeform=false", "-c", "features.apps=false",

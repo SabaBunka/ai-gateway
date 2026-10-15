@@ -5,6 +5,13 @@ import GatewayProtocol
 import GatewayTransport
 import XCTest
 
+private final class EventLog: @unchecked Sendable {
+  private let lock = NSLock()
+  private var events: [GatewayEvent] = []
+  func append(_ event: GatewayEvent) { lock.withLock { events.append(event) } }
+  var values: [GatewayEvent] { lock.withLock { events } }
+}
+
 private actor TestBackend: GatewayBackend {
   var active = 0
   var maximumActive = 0
@@ -12,19 +19,27 @@ private actor TestBackend: GatewayBackend {
   func providers() async throws -> [GatewayProvider] {
     [.init(id: "test", name: "テスト", configured: true)]
   }
-  func generate(_ request: GatewayGeneration, delta: @escaping DeltaHandler) async throws
+  func generate(_ request: GatewayGeneration, update: @escaping GenerationUpdateHandler)
+    async throws
     -> GatewayCompletion
   {
     active += 1
     maximumActive = max(maximumActive, active)
     histories.append(request.messages)
     defer { active -= 1 }
+    if request.webSearch {
+      try await update(.searchStarted)
+      try await update(.searchCompleted)
+    }
     let text = request.messages.last!.text
     for character in text {
       try await Task.sleep(for: .milliseconds(30))
-      try await delta(String(character))
+      try await update(.textDelta(String(character)))
     }
-    return .init(text: text, provider: "test", authentication: "テスト", model: "test")
+    return .init(
+      text: text, provider: "test", authentication: "テスト", model: "test",
+      webSearch: request.webSearch
+        ? .init(sources: [.init(url: "https://example.com", title: "公式資料")]) : nil)
   }
 }
 
@@ -106,6 +121,25 @@ final class ConcurrencyTests: XCTestCase {
     XCTAssertEqual(histories.map(\.count), [1, 3, 1])
   }
 
+  func test検索設定と出典をIPCで受け渡し設定変更時に履歴をリセットする() async throws {
+    let (backend, one, _, _, _) = try await start()
+    let id = try await one.createConversation()
+    var request = GatewayGeneration(
+      provider: "test", messages: [.init(role: "user", text: "一")], conversationID: id)
+    _ = try await one.generate(request)
+    request.webSearch = true
+    let events = EventLog()
+    let response = try await one.generate(request) { events.append($0) }
+    XCTAssertEqual(
+      events.values.map(\.type),
+      ["started", "web_search.started", "web_search.completed", "text.delta"])
+    XCTAssertEqual(events.values.map(\.sequence), [1, 2, 3, 4])
+    _ = try await one.generate(request)
+    XCTAssertEqual(response.webSearch?.sources.first?.url, "https://example.com")
+    let histories = await backend.histories
+    XCTAssertEqual(histories.map(\.count), [1, 1, 3])
+  }
+
   func test他接続の会話を使えない() async throws {
     let (_, one, two, _, _) = try await start()
     let id = try await one.createConversation()
@@ -178,7 +212,7 @@ final class ConcurrencyTests: XCTestCase {
     let process = Process()
     let output = Pipe()
     process.executableURL = URL(fileURLWithPath: executable)
-    process.arguments = ["--socket", path, "test", "日本語"]
+    process.arguments = ["--socket", path, "--web-search", "test", "日本語"]
     process.standardOutput = output
     process.standardError = FileHandle.nullDevice
     try process.run()
@@ -194,6 +228,7 @@ final class ConcurrencyTests: XCTestCase {
     let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
     XCTAssertEqual(process.terminationStatus, 0)
     XCTAssertTrue(text.contains("日本語"))
+    XCTAssertTrue(text.contains("https://example.com"))
   }
 
 }

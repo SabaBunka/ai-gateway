@@ -8,6 +8,8 @@ private actor FixtureCodex: CodexRPC {
   var subscriptions: [String: AsyncThrowingStream<JSONValue, Error>.Continuation] = [:]
   var turns: [String: Task<Void, Never>] = [:]
   var threadStarts = 0
+  var threadConfigurations: [JSONValue] = []
+  var searchThreads = Set<String>()
   var interruptions: [String] = []
   func subscribe(_ key: String) -> AsyncThrowingStream<JSONValue, Error> {
     AsyncThrowingStream { subscriptions[key] = $0 }
@@ -23,6 +25,10 @@ private actor FixtureCodex: CodexRPC {
       return .object(["data": .array([.object(["model": "test-model", "isDefault": .bool(true)])])])
     case "thread/start":
       threadStarts += 1
+      threadConfigurations.append(params["config"])
+      if params["config"]["web_search"].string == "live" {
+        searchThreads.insert("thread-\(threadStarts)")
+      }
       return .object(["thread": .object(["id": .string("thread-\(threadStarts)")])])
     case "turn/start":
       let thread = params["threadId"].string!
@@ -30,6 +36,14 @@ private actor FixtureCodex: CodexRPC {
       let text = params["input"].array!.first!["text"].string!
       turns[thread] = Task {
         do {
+          if searchThreads.contains(thread) {
+            let item: JSONValue = .object([
+              "id": "search", "type": "webSearch", "query": "検索語",
+              "results": .array([.object(["url": "https://example.com", "title": "公式資料"])]),
+            ])
+            emit("item/started", thread: thread, turn: turn, extra: ["item": item])
+            emit("item/completed", thread: thread, turn: turn, extra: ["item": item])
+          }
           for character in text {
             try await Task.sleep(for: .milliseconds(15))
             emit(
@@ -120,6 +134,28 @@ final class CodexTests: XCTestCase {
     let starts = await rpc.threadStarts
     XCTAssertEqual(starts, 2)
   }
+  func test検索の切り替えでthreadを作り直し状況と出典を返す() async throws {
+    let (provider, rpc) = try fixture()
+    let log = GenerationUpdateLog()
+    var request = GatewayGeneration(
+      provider: "oauth", messages: [.init(role: "user", text: "一")], conversationID: "one",
+      webSearch: true)
+    let first = try await provider.generate(request) { await log.append($0) }
+    XCTAssertEqual(first.webSearch?.sources, [.init(url: "https://example.com", title: "公式資料")])
+    request.messages += [
+      .init(role: "assistant", text: first.text), .init(role: "user", text: "二"),
+    ]
+    request.webSearch = false
+    let second = try await provider.generate(request) { _ in }
+    XCTAssertNil(second.webSearch)
+    let starts = await rpc.threadStarts
+    let configs = await rpc.threadConfigurations
+    let updates = await log.values
+    XCTAssertEqual(starts, 2)
+    XCTAssertEqual(configs.map { $0["web_search"].string }, ["live", "disabled"])
+    XCTAssertEqual(Array(updates.prefix(2)), [.searchStarted, .searchCompleted])
+  }
+
   func testCodexの未対応出力上限を明示的に拒否する() async throws {
     let (provider, _) = try fixture()
     do {
@@ -145,6 +181,7 @@ final class CodexTests: XCTestCase {
     let params = JSONValue.object([
       "ephemeral": .bool(true), "approvalPolicy": "never", "sandbox": "read-only",
       "baseInstructions": "短く応答する",
+      "config": .object(["web_search": "live"]),
     ])
     async let first = rpc.request("thread/start", params: params)
     async let second = rpc.request("thread/start", params: params)

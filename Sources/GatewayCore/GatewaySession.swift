@@ -51,7 +51,8 @@ public actor GatewaySession {
         try await reply(
           id,
           .object([
-            "protocolVersion": .number(1), "maxRequests": .number(64),
+            "protocolVersion": .number(Double(GatewayConstants.version)),
+            "maxRequests": .number(64),
             "maxFrameBytes": .number(Double(GatewayConstants.maxFrameBytes)),
           ]))
       default:
@@ -136,6 +137,7 @@ public actor GatewaySession {
         old.provider != request.provider || old.model != request.model
           || old.reasoningEffort != request.reasoningEffort
           || old.instructions != request.instructions
+          || old.webSearch != request.webSearch
           || value.history.count / 2 >= request.maxTurns
       {
         value.history = []
@@ -163,8 +165,12 @@ public actor GatewaySession {
         let backend = self.backend
         let completion = try await withThrowingTaskGroup(of: GatewayCompletion.self) { group in
           group.addTask {
-            try await backend.generate(actual) { text in
-              try await emitter.emit(type: "text.delta", text: text)
+            try await backend.generate(actual) { update in
+              switch update {
+              case .textDelta(let text): try await emitter.emit(type: "text.delta", text: text)
+              case .searchStarted: try await emitter.emit(type: "web_search.started")
+              case .searchCompleted: try await emitter.emit(type: "web_search.completed")
+              }
             }
           }
           group.addTask {

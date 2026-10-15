@@ -28,7 +28,7 @@ public actor APIProvider {
       configured: !(try await credentials.read()).isEmpty, connected: verified,
       enabled: preference.enabled, models: models,
       defaultModel: preference.model.nilIfEmpty ?? models.first?.id,
-      defaultReasoningEffort: preference.reasoningEffort.nilIfEmpty)
+      defaultReasoningEffort: preference.reasoningEffort.nilIfEmpty, supportsWebSearch: true)
   }
   public func saveKey(_ value: String) async throws {
     revision += 1
@@ -66,7 +66,8 @@ public actor APIProvider {
       throw error
     }
   }
-  public func generate(_ request: GatewayGeneration, delta: @escaping DeltaHandler) async throws
+  public func generate(_ request: GatewayGeneration, update: @escaping GenerationUpdateHandler)
+    async throws
     -> GatewayCompletion
   {
     let preference = await settings.snapshot().providers[kind.rawValue] ?? ProviderPreferences()
@@ -92,7 +93,13 @@ public actor APIProvider {
         throw GatewayError("unsupported_option", "このモデルの指定した推論値は対応を確認できません。")
       }
     }
-    let accumulator = APIAccumulator(kind: kind, delta: delta)
+    if request.webSearch {
+      guard Self.supportsWebSearch(kind: kind, model: identifier) != false,
+        !(kind == .openai && (identifier == "gpt-5" || identifier.hasPrefix("gpt-5-2025"))
+          && effort == "minimal")
+      else { throw GatewayError("unsupported_option", "このモデルまたは推論強度ではWeb検索を利用できません。") }
+    }
+    let accumulator = APIResponseAccumulator(kind: kind, update: update)
     let httpRequest = try Self.generationRequest(
       kind: kind, key: key, model: identifier, effort: effort, request: request)
     try await http.events(httpRequest) { value in try await accumulator.receive(value) }
@@ -105,7 +112,7 @@ public actor APIProvider {
     return .init(
       text: response.0, provider: kind.rawValue,
       authentication: kind == .openai ? "OpenAI API Key" : "Google Gemini API Key",
-      model: identifier, reasoningEffort: effort, usage: response.1)
+      model: identifier, reasoningEffort: effort, usage: response.1, webSearch: response.2)
   }
   static func efforts(_ model: String) -> [String] {
     ["gpt-5", "gpt-5-mini", "gpt-5-nano"].contains(model)
@@ -147,7 +154,8 @@ public actor APIProvider {
           result.append(
             .init(
               id: id, reasoningEfforts: kind == .openai ? efforts(id) : [],
-              isDefault: result.isEmpty))
+              isDefault: result.isEmpty, supportsWebSearch: supportsWebSearch(kind: kind, model: id)
+            ))
         }
       }
       cursor = kind == .gemini ? json["nextPageToken"].string : nil
@@ -171,6 +179,10 @@ public actor APIProvider {
         "store": .bool(false), "stream": .bool(true),
         "max_output_tokens": .number(Double(request.maxOutputTokens ?? 16384)),
       ]
+      if request.webSearch {
+        body["tools"] = .array([.object(["type": "web_search"])])
+        body["include"] = .array(["web_search_call.action.sources"])
+      }
       if let effort, !effort.isEmpty { body["reasoning"] = .object(["effort": .string(effort)]) }
     } else {
       var allowed = CharacterSet.urlPathAllowed
@@ -198,6 +210,9 @@ public actor APIProvider {
         ]),
       ]
     }
+    if kind == .gemini && request.webSearch {
+      body["tools"] = .array([.object(["google_search": .object([:])])])
+    }
     var result = URLRequest(url: url)
     result.httpMethod = "POST"
     result.timeoutInterval = TimeInterval(request.timeoutSeconds)
@@ -217,78 +232,5 @@ extension String {
   var nilIfEmpty: String? {
     let value = trimmingCharacters(in: .whitespacesAndNewlines)
     return value.isEmpty ? nil : value
-  }
-}
-
-private actor APIAccumulator {
-  let kind: APIProvider.Kind
-  let delta: DeltaHandler
-  var text = ""
-  var usage: GatewayUsage?
-  var completed = false
-  init(kind: APIProvider.Kind, delta: @escaping DeltaHandler) {
-    self.kind = kind
-    self.delta = delta
-  }
-  func receive(_ json: JSONValue) async throws {
-    if kind == .openai {
-      switch json["type"].string {
-      case "response.output_text.delta": try await append(json["delta"].string ?? "")
-      case "response.completed":
-        guard json["response"]["status"].string == "completed" else {
-          throw GatewayError("incomplete", "応答が完了しませんでした。")
-        }
-        completed = true
-        usage = Self.openAIUsage(json["response"]["usage"])
-      case "response.failed", "response.incomplete", "error":
-        throw GatewayError("incomplete", "Providerの応答が完了しませんでした。")
-      default: break
-      }
-    } else {
-      if json["error"] != .null { throw GatewayError("upstream_error", "Providerが生成を完了できませんでした。") }
-      let candidates = json["candidates"].array ?? []
-      if let first = candidates.first {
-        for part in first["content"]["parts"].array ?? [] where part["thought"].bool != true {
-          if let value = part["text"].string { try await append(value) }
-        }
-        if let finish = first["finishReason"].string {
-          guard finish == "STOP" else {
-            throw GatewayError("incomplete", "応答が完了しませんでした。")
-          }
-          completed = true
-        }
-      }
-      if let value = Self.geminiUsage(json["usageMetadata"]) { usage = value }
-    }
-  }
-  private func append(_ value: String) async throws {
-    guard text.utf8.count + value.utf8.count <= GatewayConstants.maxFrameBytes / 2 else {
-      throw GatewayError("response_too_large", "生成テキストの上限に達しました。")
-    }
-    text += value
-    try await delta(value)
-  }
-  func completion() throws -> (String, GatewayUsage?) {
-    guard completed, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-      throw GatewayError("incomplete", "テキスト応答が完了しませんでした。")
-    }
-    return (text, usage)
-  }
-  static func openAIUsage(_ json: JSONValue) -> GatewayUsage? {
-    guard let input = json["input_tokens"].int, let output = json["output_tokens"].int,
-      let total = json["total_tokens"].int
-    else { return nil }
-    return .init(
-      input: input, cachedInput: json["input_tokens_details"]["cached_tokens"].int ?? 0,
-      output: output, reasoningOutput: json["output_tokens_details"]["reasoning_tokens"].int ?? 0,
-      total: total)
-  }
-  static func geminiUsage(_ json: JSONValue) -> GatewayUsage? {
-    guard let input = json["promptTokenCount"].int, let output = json["candidatesTokenCount"].int,
-      let total = json["totalTokenCount"].int
-    else { return nil }
-    return .init(
-      input: input, cachedInput: json["cachedContentTokenCount"].int ?? 0,
-      output: output, reasoningOutput: json["thoughtsTokenCount"].int ?? 0, total: total)
   }
 }

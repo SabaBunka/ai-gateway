@@ -118,6 +118,26 @@ final class ProviderTests: XCTestCase {
       }
     }
   }
+  func test検索非対応モデルと推論設定をHTTP送信前に拒否する() async throws {
+    let settings = try GatewaySettingsStore(
+      url: URL(fileURLWithPath: "/private/tmp/ag-search-options-\(UUID().uuidString).json"))
+    let http = FixtureHTTP(kind: .openai)
+    let provider = APIProvider(
+      kind: .openai, storage: MemoryCredentials(), http: http, settings: settings)
+    for (model, effort) in [("text-embedding-3-small", nil), ("gpt-5", "minimal")] {
+      do {
+        _ = try await provider.generate(
+          .init(
+            provider: "openai", model: model, reasoningEffort: effort,
+            messages: [.init(role: "user", text: "質問")], webSearch: true)
+        ) { _ in }
+        XCTFail("未対応の検索設定を拒否すること")
+      } catch { XCTAssertEqual((error as? GatewayError)?.kind, "unsupported_option") }
+    }
+    let requests = await http.requests
+    XCTAssertTrue(requests.isEmpty)
+  }
+
   func test途中切断を成功として返さない() async throws {
     let settings = try GatewaySettingsStore(
       url: URL(fileURLWithPath: "/private/tmp/ag-unused-\(UUID().uuidString).json"))

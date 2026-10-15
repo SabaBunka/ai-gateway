@@ -8,6 +8,7 @@ public actor CodexProvider {
     let model: String
     let effort: String?
     let instructions: String
+    let webSearch: Bool
     var messageCount: Int
   }
   private let rpc: any CodexRPC
@@ -37,7 +38,8 @@ public actor CodexProvider {
       enabled: preference.enabled, models: models,
       defaultModel: preference.model.nilIfEmpty ?? models.first(where: \.isDefault)?.id
         ?? models.first?.id,
-      defaultReasoningEffort: preference.reasoningEffort.nilIfEmpty, supportsOutputLimit: false)
+      defaultReasoningEffort: preference.reasoningEffort.nilIfEmpty, supportsOutputLimit: false,
+      supportsWebSearch: true)
   }
   public func accountInfo() -> JSONValue { account }
   public func refresh() async throws {
@@ -73,7 +75,7 @@ public actor CodexProvider {
               reasoningEfforts: (entry["supportedReasoningEfforts"].array ?? []).compactMap {
                 $0["reasoningEffort"].string
               },
-              isDefault: entry["isDefault"].bool ?? false))
+              isDefault: entry["isDefault"].bool ?? false, supportsWebSearch: true))
         }
         cursor = page["nextCursor"].string
         if let cursor, !seen.insert(cursor).inserted {
@@ -167,7 +169,8 @@ public actor CodexProvider {
   }
   public func releaseConversation(_ id: String) { threads[id] = nil }
 
-  public func generate(_ request: GatewayGeneration, delta: @escaping DeltaHandler) async throws
+  public func generate(_ request: GatewayGeneration, update: @escaping GenerationUpdateHandler)
+    async throws
     -> GatewayCompletion
   {
     guard request.maxOutputTokens == nil else {
@@ -192,6 +195,7 @@ public actor CodexProvider {
     let token = revision
     let reused = request.conversationID.flatMap { threads[$0] }.flatMap { value -> ThreadState? in
       value.model == model && value.effort == effort && value.instructions == request.instructions
+        && value.webSearch == request.webSearch
         && request.messages.count == value.messageCount + 1 ? value : nil
     }
     let threadID: String
@@ -204,6 +208,8 @@ public actor CodexProvider {
           "model": .string(model), "modelProvider": "openai", "ephemeral": .bool(true),
           "approvalPolicy": "never", "sandbox": "read-only",
           "baseInstructions": .string(request.instructions),
+          "developerInstructions": "Web検索で確認した情報には、参照したページのURLをMarkdownのリンクとして添えてください。",
+          "config": .object(["web_search": .string(request.webSearch ? "live" : "disabled")]),
         ]))
       guard let id = thread["thread"]["id"].string else {
         throw GatewayError("codex_error", "会話を開始できません。")
@@ -238,12 +244,18 @@ public actor CodexProvider {
         var texts: [String: String] = [:]
         var order: [String] = []
         var usage: GatewayUsage?
+        var search = WebSearchMetadata()
         for try await event in events {
           try Task.checkCancellation()
           let params = event["params"]
           let method = event["method"].string
           if method == "thread/tokenUsage/updated", params["turnId"].string == turnID {
             usage = Self.parseUsage(params["tokenUsage"]["last"])
+          } else if ["item/started", "item/completed"].contains(method ?? ""),
+            params["turnId"].string == turnID, params["item"]["type"].string == "webSearch"
+          {
+            search.readCodex(params["item"])
+            try await update(method == "item/started" ? .searchStarted : .searchCompleted)
           } else if method == "item/agentMessage/delta", params["turnId"].string == turnID,
             let item = params["itemId"].string, let text = params["delta"].string
           {
@@ -254,22 +266,23 @@ public actor CodexProvider {
             else {
               throw GatewayError("response_too_large", "生成テキストの上限に達しました。")
             }
-            try await delta(text)
+            try await update(.textDelta(text))
           } else if method == "item/completed", params["turnId"].string == turnID,
             params["item"]["type"].string == "agentMessage", let id = params["item"]["id"].string,
             let text = params["item"]["text"].string
           {
             if texts[id] == nil {
               order.append(id)
-              try await delta(text)
+              try await update(.textDelta(text))
             }
             texts[id] = text
           } else if method == "turn/completed", params["turn"]["id"].string == turnID {
             guard params["turn"]["status"].string == "completed" else {
               throw GatewayError("incomplete", "Codexの生成が完了しませんでした。")
             }
-            for item in params["turn"]["items"].array ?? []
-            where item["type"].string == "agentMessage" {
+            for item in params["turn"]["items"].array ?? [] {
+              search.readCodex(item)
+              guard item["type"].string == "agentMessage" else { continue }
               if let id = item["id"].string, let text = item["text"].string {
                 if texts[id] == nil { order.append(id) }
                 texts[id] = text
@@ -281,7 +294,8 @@ public actor CodexProvider {
             }
             return GatewayCompletion(
               text: text, provider: "oauth", authentication: "OpenAI OAuth", model: model,
-              reasoningEffort: effort, usage: usage)
+              reasoningEffort: effort, usage: usage,
+              webSearch: search.searched ? search.result : nil)
           }
         }
         throw GatewayError.disconnected
@@ -296,6 +310,7 @@ public actor CodexProvider {
       if let id = request.conversationID {
         threads[id] = ThreadState(
           id: threadID, model: model, effort: effort, instructions: request.instructions,
+          webSearch: request.webSearch,
           messageCount: request.messages.count + 1)
       }
       return response

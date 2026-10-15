@@ -10,7 +10,8 @@ private actor Replies {
 }
 private struct NoBackend: GatewayBackend {
   func providers() async throws -> [GatewayProvider] { [] }
-  func generate(_ request: GatewayGeneration, delta: @escaping DeltaHandler) async throws
+  func generate(_ request: GatewayGeneration, update: @escaping GenerationUpdateHandler)
+    async throws
     -> GatewayCompletion
   { throw GatewayError.invalidParams }
 }
@@ -22,7 +23,7 @@ final class ProtocolBoundaryTests: XCTestCase {
       JSONEncoder().encode(
         RPCMessage(
           id: "init", method: "initialize",
-          params: .object(["protocolVersion": .number(1), "clientName": "test"]))))
+          params: .object(["protocolVersion": .number(2), "clientName": "test"]))))
     for method in [
       "credentials.save", "health", "status", "settings.save", "oauth.login", "provider.refresh",
     ] {
@@ -30,6 +31,7 @@ final class ProtocolBoundaryTests: XCTestCase {
         JSONEncoder().encode(RPCMessage(id: method, method: method, params: .object([:]))))
     }
     let values = await replies.values
+    XCTAssertEqual(values.first?.result?["protocolVersion"].int, GatewayConstants.version)
     XCTAssertEqual(values.count, 7)
     XCTAssertTrue(values.dropFirst().allSatisfy { $0.error?.data.kind == "method_not_found" })
   }
@@ -40,7 +42,7 @@ final class ProtocolBoundaryTests: XCTestCase {
       JSONEncoder().encode(
         RPCMessage(
           id: "init", method: "initialize",
-          params: .object(["protocolVersion": .number(1), "clientName": "test"]))))
+          params: .object(["protocolVersion": .number(2), "clientName": "test"]))))
     try await session.receive(
       JSONEncoder().encode(
         RPCMessage(id: "gen", method: "generate", params: .object(["provider": "openai"]))))

@@ -117,18 +117,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let (read, mut write) = stream.into_split();
     let mut reader = BufReader::new(read);
-    let init = json!({"jsonrpc":"2.0","id":"init","method":"initialize","params":{"protocolVersion":1,"clientName":"rust-example"}});
+    let init = json!({"jsonrpc":"2.0","id":"init","method":"initialize","params":{"protocolVersion":2,"clientName":"rust-example"}});
     write_frame(&mut write, &init).await?;
     let initialized = read_reply(&mut reader, "init", |_| Ok(())).await?;
-    if initialized["protocolVersion"] != 1 {
+    if initialized["protocolVersion"] != 2 {
         return Err("初期化に失敗しました".into());
+    }
+    let web_search = args.first().map(String::as_str) == Some("--web-search");
+    if web_search {
+        args.remove(0);
     }
     let request = if args.is_empty() {
         json!({"jsonrpc":"2.0","id":"request","method":"providers.list","params":{}})
     } else {
         json!({"jsonrpc":"2.0","id":"request","method":"generate","params":{
             "provider":args[0], "instructions":"", "messages":[{"role":"user","text":args[1..].join(" ")}],
-            "maxTurns":10,"stream":true,"timeoutSeconds":180
+            "maxTurns":10,"stream":true,"timeoutSeconds":180,"webSearch":web_search
         }})
     };
     write_frame(&mut write, &request).await?;

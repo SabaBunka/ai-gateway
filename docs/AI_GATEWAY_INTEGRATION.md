@@ -28,11 +28,11 @@ AI Gatewayに接続する外部クライアントのコーディングエージ�
 接続ごとに最初に1回だけ`initialize`を送り、成功後に他の要求を送る。
 
 ```json
-{"jsonrpc":"2.0","id":"init-1","method":"initialize","params":{"protocolVersion":1,"clientName":"my-app"}}
-{"jsonrpc":"2.0","id":"init-1","result":{"protocolVersion":1,"maxRequests":64,"maxFrameBytes":8388608}}
+{"jsonrpc":"2.0","id":"init-1","method":"initialize","params":{"protocolVersion":2,"clientName":"my-app"}}
+{"jsonrpc":"2.0","id":"init-1","result":{"protocolVersion":2,"maxRequests":64,"maxFrameBytes":8388608}}
 ```
 
-`clientName`は1〜128 UTF-8 bytesの空でないstringで、認証には使わない。バージョン不一致、名前の不正、初期化の再送は`version_mismatch`になる。
+`clientName`は1〜128 UTF-8 bytesの空でないstringで、認証には使わない。現在のプロトコルバージョンは2。Gatewayとクライアントを同時に更新する。バージョン不一致、名前の不正、初期化の再送は`version_mismatch`になる。
 
 ## メソッドと型
 
@@ -46,7 +46,7 @@ AI Gatewayに接続する外部クライアントのコーディングエージ�
 
 ### Providerと既定値
 
-`GatewayProvider`の必須フィールドは`id`・`name` string、`configured`・`connected`・`enabled`・`supportsOutputLimit` bool、`models`配列。`defaultModel`・`defaultReasoningEffort`は任意のstring。各modelは`id`・`name` string、`reasoningEfforts` string配列、`isDefault` boolを持つ。
+`GatewayProvider`の必須フィールドは`id`・`name` string、`configured`・`connected`・`enabled`・`supportsOutputLimit`・`supportsWebSearch` bool、`models`配列。`defaultModel`・`defaultReasoningEffort`は任意のstring。各modelは`id`・`name` string、`reasoningEfforts` string配列、`isDefault` boolを持つ。modelの`supportsWebSearch`は任意のboolで、trueは対応を確認済み、falseは非対応、省略・nullは未確認。Providerの`supportsWebSearch`は検索経路の有無で、全モデルでの利用を保証しない。
 
 | 公開id | Provider | 出力上限 |
 | --- | --- | --- |
@@ -72,20 +72,44 @@ AI Gatewayに接続する外部クライアントのコーディングエージ�
 | `maxTurns` | int | 必須 | 1〜10000。会話履歴をリセットする判定値。後述の規則を参照 |
 | `stream` | bool | 必須 | trueで途中通知、falseで最終応答のみ |
 | `timeoutSeconds` | int | 必須 | 1〜600秒 |
+| `webSearch` | bool | 必須 | trueで標準Web検索を許可。falseでは無効 |
 | `model`・`reasoningEffort` | string | 任意 | 上記の選択規則に従う |
 | `maxOutputTokens` | int | 任意 | 1〜1000000。非対応Providerでは省略 |
 | `conversationID` | string | 任意 | 同じ接続で作成した会話ID |
 
 ```json
-{"jsonrpc":"2.0","id":"gen-1","method":"generate","params":{"provider":"openai","instructions":"短く答えてください。","messages":[{"role":"user","text":"こんにちは"}],"maxTurns":10,"stream":true,"timeoutSeconds":180}}
+{"jsonrpc":"2.0","id":"gen-1","method":"generate","params":{"provider":"openai","instructions":"短く答えてください。","messages":[{"role":"user","text":"こんにちは"}],"maxTurns":10,"stream":true,"timeoutSeconds":180,"webSearch":false}}
 {"jsonrpc":"2.0","method":"generation.event","params":{"requestID":"gen-1","sequence":1,"type":"started"}}
 {"jsonrpc":"2.0","method":"generation.event","params":{"requestID":"gen-1","sequence":2,"type":"text.delta","text":"こんにちは。"}}
 {"jsonrpc":"2.0","id":"gen-1","result":{"text":"こんにちは。","provider":"openai","authentication":"OpenAI API Key","model":"選択されたモデル"}}
 ```
 
-`GatewayCompletion`の必須フィールドは`text`・`provider`・`authentication`・`model` string。`reasoningEffort` stringと`usage` objectは任意。`authentication`は表示名（`OpenAI API Key`・`Google Gemini API Key`・`OpenAI OAuth`）で、秘密情報を含まない。usageは`input`・`cachedInput`・`output`・`reasoningOutput`・`total` intを持ち、上流から取得できた場合のみ返す。
+`GatewayCompletion`の必須フィールドは`text`・`provider`・`authentication`・`model` string。`reasoningEffort` string・`usage` object・`webSearch` objectは任意。`authentication`は表示名（`OpenAI API Key`・`Google Gemini API Key`・`OpenAI OAuth`）で、秘密情報を含まない。usageは`input`・`cachedInput`・`output`・`reasoningOutput`・`total` intを持ち、上流から取得できた場合のみ返す。
 
-`generation.event`のparamsは`requestID` string、`sequence` int（要求ごとに1から増加）、`type` string。typeは`started`・`text.delta`・`usage`で、deltaには`text` string、usageには`usage` objectを含む。最終resultのtextを確定値として扱い、deltaへ二重追記しない。失敗時は途中テキストを確定履歴へ保存しない。
+`generation.event`のparamsは`requestID` string、`sequence` int（要求ごとに1から増加）、`type` string。typeは`started`・`text.delta`・`usage`・`web_search.started`・`web_search.completed`で、deltaには`text` string、usageには`usage` objectを含む。最終resultのtextを確定値として扱い、deltaへ二重追記しない。失敗時は途中テキストを確定履歴へ保存しない。
+
+### Web検索と出典
+
+`webSearch: true`は検索を許可し、実行するかはAIが判断する。OpenAI APIではResponsesの`web_search`、Gemini APIでは`google_search`、ChatGPTサブスクではCodexのlive検索を使う。検索料金・利用権限・モデル対応は上流に従う。既知の非対応モデルと、OpenAIの`gpt-5`＋`minimal`推論は`unsupported_option`で拒否する。未確認モデルは上流で判定する。クライアントで検索を自動的に有効化したり、失敗時に別Providerへ切り替えたりしない。
+
+実際に検索した場合だけ、確定応答の`webSearch`に次を返す。検索しなかった場合は省略する。
+
+| フィールド | 型 | 内容 |
+| --- | --- | --- |
+| `sources` | object配列 | `url`・`title` string。上流から取得した出典。http/https、認証情報なしのURLのみ |
+| `citations` | object配列 | `sourceIndex` intはsourcesの0始まりの位置。`startIndex`・`endIndex` intは確定text全体に対するUTF-16範囲（終端を含まない） |
+| `queries` | string配列 | 上流が返した検索語。取得できない場合は空配列 |
+| `searchSuggestionsHTML` | string、任意 | Geminiが返したGoogle検索候補のHTML/CSS |
+
+本文の引用位置にはクリック可能な出典リンクを表示する。URL・sourceIndex・範囲を検証し、不正な引用は無視する。出典一覧も表示できる。最大128出典・512引用・32検索語で、それを超える項目は含めない。検索候補HTMLは256KiBまでで、超過時は`response_too_large`として生成を失敗させる。
+
+Geminiの検索候補は、返されたHTML/CSSをWebView等で表示する。スクリプト実行と任意スキームへの遷移は許可せず、利用者が選択したhttp/httpsリンクをブラウザーで開く。検索候補をテキストの検索語一覧で置き換えない。[Googleの仕様](https://ai.google.dev/gemini-api/docs/generate-content/google-search)、[OpenAIの引用表示仕様](https://developers.openai.com/api/docs/guides/tools-web-search)も参照する。
+
+検索状況の通知には本文・URL・検索語を含めない。Providerが進行状況を通知しない場合は`web_search.started`が届かないことがある。Geminiはメタデータを受け取った時点で`web_search.completed`だけを通知する。複数回の検索では通知が繰り返される。確定値は最終応答を使い、停止・失敗時の出典や検索状態を保存しない。
+
+Codex app-serverは本文の構造化引用を返さないため、`citations`は空配列。構造化検索結果のURL・タイトルと、ページを開いた操作のURLを`sources`へ返し、本文のMarkdownリンクも表示する。CLIが検索結果のURLを返さない場合は出典一覧が空になる。本文からURLを抽出して出典とみなさない。
+
+接続例は`--web-search`で検索を許可できる（Swift: `swift run GatewayExample --web-search openai "今日のニュース"`、Rust: `cargo run --locked --manifest-path Examples/Rust/Cargo.toml -- --web-search openai "今日のニュース"`）。サンプルはCLIのため、Geminiの検索候補HTMLを表示するGUIは含まない。GUIへ組み込む場合は必ず上記の表示を追加する。
 
 ## 会話・並行処理・終了
 

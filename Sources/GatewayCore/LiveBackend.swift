@@ -37,13 +37,14 @@ public final class LiveBackend: GatewayBackend, Sendable {
     async let c = codex.summary()
     return try await [c, a, b]
   }
-  public func generate(_ request: GatewayGeneration, delta: @escaping DeltaHandler) async throws
+  public func generate(_ request: GatewayGeneration, update: @escaping GenerationUpdateHandler)
+    async throws
     -> GatewayCompletion
   {
     switch request.provider {
-    case "openai": return try await openai.generate(request, delta: delta)
-    case "gemini": return try await gemini.generate(request, delta: delta)
-    case "oauth": return try await codex.generate(request, delta: delta)
+    case "openai": return try await openai.generate(request, update: update)
+    case "gemini": return try await gemini.generate(request, update: update)
+    case "oauth": return try await codex.generate(request, update: update)
     default: throw GatewayError("provider_not_found", "Providerが登録されていません。")
     }
   }
