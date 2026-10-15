@@ -26,11 +26,13 @@ final class GatewaySettingsModel: ObservableObject {
   @Published var serviceStatus = ""
   @Published var loginID: String?
   @Published private(set) var serviceConnection = GatewayServiceConnectionState.unconfirmed
+  @Published private(set) var providerDiscoveryInProgress = false
   var serviceReady: Bool { registrationStatus == .enabled && serviceConnection == .connected }
   private let client = ManagementClient()
   private let service = GatewayServiceRegistration()
   private var applyingRemoteSettings = false
   private var settingsRevision = 0
+  private var providerDiscoveryTask: Task<Void, Never>?
   private let performOverride: ((String, JSONValue) async throws -> JSONValue)?
   private let statusOverride: (() -> GatewayServiceRegistrationStatus)?
   private var registrationStatus: GatewayServiceRegistrationStatus {
@@ -97,6 +99,7 @@ final class GatewaySettingsModel: ObservableObject {
     }
     do {
       try service.disable()
+      updateProviderDiscovery(false)
       serviceConnection = .unconfirmed
       providers = []
       account = ""
@@ -112,6 +115,7 @@ final class GatewaySettingsModel: ObservableObject {
   func reload() {
     status()
     guard registrationStatus == .enabled else {
+      updateProviderDiscovery(false)
       serviceConnection = .unconfirmed
       status()
       providers = []
@@ -128,16 +132,17 @@ final class GatewaySettingsModel: ObservableObject {
     let savedAtStart = settingsSaver.savedSettings
     run("status") {
       let value = try await self.perform("status")
-      guard revision == self.settingsRevision,
-        savedAtStart == self.settingsSaver.savedSettings
-      else { return }
-      try self.applyStatus(value, updateSettings: true)
+      guard self.registrationStatus == .enabled else { return }
+      try self.applyStatus(
+        value,
+        updateSettings: revision == self.settingsRevision
+          && savedAtStart == self.settingsSaver.savedSettings)
     }
   }
   private func applyStatus(_ value: JSONValue, updateSettings: Bool) throws {
-    if updateSettings && settingsSaver.hasUnsavedChanges { return }
+    let discoveringProviders: Bool = try value["providerDiscoveryInProgress"].decode()
     providers = try value["providers"].decode()
-    if updateSettings {
+    if updateSettings && !settingsSaver.hasUnsavedChanges {
       let configuration: GatewaySettings = try value["settings"].decode()
       if settingsSaver.acceptRemote(configuration) {
         applyingRemoteSettings = true
@@ -152,6 +157,17 @@ final class GatewaySettingsModel: ObservableObject {
     let account = value["account"]
     self.account = [account["email"].string, account["planType"].string].compactMap { $0 }.joined(
       separator: " ・ ")
+    updateProviderDiscovery(discoveringProviders)
+  }
+  private func updateProviderDiscovery(_ inProgress: Bool) {
+    providerDiscoveryTask?.cancel()
+    providerDiscoveryTask = nil
+    providerDiscoveryInProgress = inProgress
+    guard inProgress else { return }
+    providerDiscoveryTask = Task { [weak self] in
+      do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+      self?.reload()
+    }
   }
   func refresh(_ provider: String) {
     guard requireServiceConnection() else { return }
@@ -226,7 +242,7 @@ final class GatewaySettingsModel: ObservableObject {
     busy.insert(key)
     message = nil
     messageIsError = false
-    if key == "status" {
+    if key == "status" && serviceConnection != .connected {
       serviceConnection = .connecting
       status()
     }
@@ -234,7 +250,7 @@ final class GatewaySettingsModel: ObservableObject {
       defer { busy.remove(key) }
       do {
         try await action()
-        if key == "status" {
+        if key == "status" && registrationStatus == .enabled {
           serviceConnection = .connected
           status()
         }
@@ -246,6 +262,7 @@ final class GatewaySettingsModel: ObservableObject {
         if key == "status"
           || ["management_timeout", "disconnected", "signature_required"].contains(failure.kind)
         {
+          updateProviderDiscovery(false)
           serviceConnection = .failed
           providers = []
           account = ""

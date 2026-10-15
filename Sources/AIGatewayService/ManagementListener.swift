@@ -8,8 +8,8 @@ final class ManagementListener: NSObject, NSXPCListenerDelegate, ManagementInter
   private let dispatcher: ManagementDispatcher
   private let requirement: String
   private let listener = NSXPCListener(machServiceName: GatewayManagementConstants.machServiceName)
-  init(backend: LiveBackend) throws {
-    self.dispatcher = ManagementDispatcher(backend: backend)
+  init(backend: LiveBackend, discovery: ProviderDiscovery) throws {
+    self.dispatcher = ManagementDispatcher(backend: backend, discovery: discovery)
     // バンドル全体の解決に依存せず、接続を許可するConsole実行ファイルを明示します。
     self.requirement = try GatewayCodeIdentity.requirement(
       for: GatewayCodeIdentity.applicationURL().appendingPathComponent(

@@ -6,13 +6,17 @@ import GatewayProtocol
 /// 管理XPCの要求をCoreの操作へ変換します。外部ソケットからは利用しません。
 struct ManagementDispatcher: Sendable {
   let backend: LiveBackend
+  let discovery: ProviderDiscovery
 
   func perform(_ method: String, params: JSONValue) async throws -> JSONValue {
     switch method {
     case "health": return .object(["protocolVersion": .number(Double(GatewayConstants.version))])
     case "status":
       let configuration = await backend.settingsSnapshot()
+      // 完了後の状態に確認途中のProvider一覧を組み合わせないよう、先に取得します。
+      let discoveringProviders = await discovery.isRunning
       return .object([
+        "providerDiscoveryInProgress": .bool(discoveringProviders),
         "providers": try .encode(await backend.providers()),
         "settings": try .encode(configuration),
         "account": await backend.accountInfo(),

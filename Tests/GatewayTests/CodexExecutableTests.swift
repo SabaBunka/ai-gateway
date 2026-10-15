@@ -53,9 +53,11 @@ final class CodexExecutableTests: XCTestCase {
     var configuration = GatewaySettings()
     configuration.codexPath = manual.path
     let backend = LiveBackend(settings: settings, storage: EmptyCredentials())
-    let dispatcher = ManagementDispatcher(backend: backend)
+    let discovery = ProviderDiscovery()
+    let dispatcher = ManagementDispatcher(backend: backend, discovery: discovery)
     _ = try await dispatcher.perform("settings.save", params: .encode(configuration))
     let status = try await dispatcher.perform("status", params: .object([:]))
+    XCTAssertEqual(status["providerDiscoveryInProgress"].bool, true)
     XCTAssertEqual(status["codexExecutable"]["configuredPath"].string, manual.path)
     XCTAssertEqual(status["codexExecutable"]["resolvedPath"].string, manual.path)
     XCTAssertEqual(status["codexExecutable"]["automatic"].bool, false)
@@ -63,8 +65,10 @@ final class CodexExecutableTests: XCTestCase {
     XCTAssertTrue((publicProviders.array ?? []).allSatisfy { $0["codexExecutable"] == .null })
 
     configuration.codexPath = ""
+    await discovery.run(backend: backend, skip: true)
     _ = try await dispatcher.perform("settings.save", params: .encode(configuration))
     let automatic = try await dispatcher.perform("status", params: .object([:]))
+    XCTAssertEqual(automatic["providerDiscoveryInProgress"].bool, false)
     XCTAssertEqual(automatic["codexExecutable"]["configuredPath"].string, "")
     XCTAssertEqual(automatic["codexExecutable"]["automatic"].bool, true)
   }

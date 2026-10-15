@@ -7,8 +7,10 @@ import GatewayTransport
 do {
   let settings = try GatewaySettingsStore()
   let backend = LiveBackend(settings: settings)
+  let providerDiscovery = ProviderDiscovery()
   let management: ManagementListener? =
-    CommandLine.arguments.contains("--foreground") ? nil : try ManagementListener(backend: backend)
+    CommandLine.arguments.contains("--foreground")
+    ? nil : try ManagementListener(backend: backend, discovery: providerDiscovery)
   management?.start()
   let server = GatewayServer(backend: backend)
   #if DEBUG
@@ -16,7 +18,7 @@ do {
   #else
     let skipDiscovery = false
   #endif
-  let discovery = Task { if !skipDiscovery { await backend.discover() } }
+  let discovery = Task { await providerDiscovery.run(backend: backend, skip: skipDiscovery) }
   let operation = Task { try await server.run() }
   signal(SIGTERM, SIG_IGN)
   signal(SIGINT, SIG_IGN)

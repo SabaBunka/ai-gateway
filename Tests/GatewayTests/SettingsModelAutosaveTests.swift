@@ -11,6 +11,9 @@ private final class SettingsManagementFixture {
   var saves = 0
   var failSaving = false
   var methods: [String] = []
+  var discoveringProviders = false
+  var providers: [GatewayProvider] = []
+  var onStatus: (() -> Void)?
   func perform(_ method: String, params: JSONValue) throws -> JSONValue {
     methods.append(method)
     if method == "settings.save" {
@@ -19,8 +22,10 @@ private final class SettingsManagementFixture {
       saves += 1
       return .object([:])
     }
+    onStatus?()
     return .object([
-      "settings": try .encode(settings), "providers": .array([]), "account": .null,
+      "settings": try .encode(settings), "providers": try .encode(providers), "account": .null,
+      "providerDiscoveryInProgress": .bool(discoveringProviders),
       "codexExecutable": .object([
         "configuredPath": .string(settings.codexPath), "resolvedPath": .string(settings.codexPath),
         "automatic": .bool(settings.codexPath.isEmpty),
@@ -37,6 +42,47 @@ final class SettingsModelAutosaveTests: XCTestCase {
       try await Task.sleep(for: .milliseconds(5))
     }
     XCTFail("状態取得が完了すること")
+  }
+
+  @MainActor
+  func test起動時の接続確認結果を自動反映し未保存の編集を保持する() async throws {
+    let fixture = SettingsManagementFixture()
+    fixture.discoveringProviders = true
+    fixture.providers = [.init(id: "oauth", name: "ChatGPT サブスク")]
+    let model = GatewaySettingsModel(
+      perform: { try fixture.perform($0, params: $1) }, status: { .enabled })
+    model.reload()
+    try await waitForStatus(model)
+    XCTAssertTrue(model.serviceReady)
+    XCTAssertTrue(model.providerDiscoveryInProgress)
+    XCTAssertFalse(try XCTUnwrap(model.providers.first).connected)
+
+    fixture.failSaving = true
+    model.settings.codexPath = "/edited/codex"
+    fixture.providers[0].configured = true
+    fixture.providers[0].connected = true
+    fixture.providers[0].models = [.init(id: "discovered-model")]
+    fixture.discoveringProviders = false
+    fixture.onStatus = { [weak model] in
+      XCTAssertEqual(model?.serviceReady, true, "自動更新中もサービスを稼働中として扱うこと")
+    }
+    for _ in 0..<200 {
+      if !model.providerDiscoveryInProgress { break }
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    XCTAssertFalse(model.providerDiscoveryInProgress)
+    XCTAssertTrue(model.serviceReady)
+    XCTAssertTrue(try XCTUnwrap(model.providers.first).connected)
+    XCTAssertEqual(model.providers.first?.models.first?.id, "discovered-model")
+    XCTAssertEqual(model.settings.codexPath, "/edited/codex")
+    XCTAssertTrue(model.hasUnsavedSettings)
+    XCTAssertEqual(fixture.methods.filter { $0 == "status" }.count, 2)
+    let methods = fixture.methods
+    try await Task.sleep(for: .milliseconds(600))
+    XCTAssertEqual(fixture.methods, methods, "確認完了後は自動取得を続けないこと")
+    fixture.failSaving = false
+    let saved = await model.flushSettings()
+    XCTAssertTrue(saved)
   }
 
   @MainActor

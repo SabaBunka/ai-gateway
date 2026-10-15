@@ -40,7 +40,7 @@ struct GatewaySettingsView: View {
           Button("システム設定") { GatewayServiceRegistration.openSystemSettings() }
           Button("サービスを停止・解除") { model.unregister() }
         }
-        if model.busy.contains("status") { ProgressView("サービスに接続中") }
+        if model.busy.contains("status") && !model.serviceReady { ProgressView("サービスに接続中") }
         if let message = model.message {
           Label(
             message,
@@ -97,6 +97,7 @@ struct GatewaySettingsView: View {
         }
         Button("接続確認・モデル一覧を更新") { model.refresh(selected) }
           .disabled(!model.serviceReady || model.busy.contains(selected))
+        if model.providerDiscoveryInProgress { ProgressView("起動時の接続を確認中") }
       }
       if selected == "oauth" {
         Section("Codex CLI実行ファイル") {
@@ -193,7 +194,8 @@ struct GatewaySettingsView: View {
     guard model.serviceReady else { return "サービス未接続" }
     if provider?.enabled == false { return "無効" }
     if model.busy.contains(selected) { return "確認・処理中" }
-    return provider?.connected == true ? "接続確認済み" : "未確認"
+    if provider?.connected == true { return "接続確認済み" }
+    return model.providerDiscoveryInProgress ? "接続確認中" : "未確認"
   }
   private var connectionConfirmed: Bool {
     model.serviceReady && provider?.connected == true && provider?.enabled == true
