@@ -39,6 +39,8 @@ LaunchAgentの識別子と同梱plist名は`com.ai-gateway.console.agent`と`com
 
 debugビルドでは`'AI Gateway Console.app/Contents/MacOS/AIGatewayConsole' --verify-service`で接続確認、`--restart-service`で再登録できます。成功時は終了値0、失敗時は1です。
 
+VS Codeで画面をデバッグするには、「実行とデバッグ」の起動構成から`Debug AI Gateway Console（画面あり・署名済みアプリ）`を選んでF5を押します。署名済みアプリをビルドしてConsoleを起動します。`AIGatewayService（画面なし・単独起動）`はサービスだけを動かす構成で、ウィンドウは表示せず、正常起動時にはDebug Consoleへの出力もありません。サービス単独起動は、Consoleから登録したサービスを停止・解除してから行ってください。
+
 ## クライアント
 
 外部クライアントとの接続に関する詳細は、[外部クライアント向け接続仕様書](docs/AI_GATEWAY_INTEGRATION.md)を参照してください。同梱の接続例は以下で実行できます。
