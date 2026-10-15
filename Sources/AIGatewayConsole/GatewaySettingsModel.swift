@@ -112,7 +112,7 @@ final class GatewaySettingsModel: ObservableObject {
       message = serviceError("サービスを解除できませんでした", error: error)
     }
   }
-  func reload() {
+  func reload(showFeedback: Bool = true) {
     status()
     guard registrationStatus == .enabled else {
       updateProviderDiscovery(false)
@@ -130,7 +130,7 @@ final class GatewaySettingsModel: ObservableObject {
     }
     let revision = settingsRevision
     let savedAtStart = settingsSaver.savedSettings
-    run("status") {
+    run("status", showFeedback: showFeedback) {
       let value = try await self.perform("status")
       guard self.registrationStatus == .enabled else { return }
       try self.applyStatus(
@@ -166,7 +166,7 @@ final class GatewaySettingsModel: ObservableObject {
     guard inProgress else { return }
     providerDiscoveryTask = Task { [weak self] in
       do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
-      self?.reload()
+      self?.reload(showFeedback: false)
     }
   }
   func refresh(_ provider: String) {
@@ -237,11 +237,15 @@ final class GatewaySettingsModel: ObservableObject {
     }
     return true
   }
-  private func run(_ key: String, action: @escaping () async throws -> Void) {
+  private func run(
+    _ key: String, showFeedback: Bool = true, action: @escaping () async throws -> Void
+  ) {
     guard !busy.contains(key) else { return }
     busy.insert(key)
-    message = nil
-    messageIsError = false
+    if showFeedback {
+      message = nil
+      messageIsError = false
+    }
     if key == "status" && serviceConnection != .connected {
       serviceConnection = .connecting
       status()
@@ -254,8 +258,10 @@ final class GatewaySettingsModel: ObservableObject {
           serviceConnection = .connected
           status()
         }
-        messageIsError = false
-        message = "完了しました。"
+        if showFeedback {
+          messageIsError = false
+          message = "完了しました。"
+        }
       } catch {
         messageIsError = true
         let failure = GatewayError.sanitized(error)

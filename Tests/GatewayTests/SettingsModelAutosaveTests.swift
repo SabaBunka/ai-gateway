@@ -58,6 +58,7 @@ final class SettingsModelAutosaveTests: XCTestCase {
     XCTAssertFalse(try XCTUnwrap(model.providers.first).connected)
 
     fixture.failSaving = true
+    model.message = "表示中のメッセージ"
     model.settings.codexPath = "/edited/codex"
     fixture.providers[0].configured = true
     fixture.providers[0].connected = true
@@ -65,6 +66,7 @@ final class SettingsModelAutosaveTests: XCTestCase {
     fixture.discoveringProviders = false
     fixture.onStatus = { [weak model] in
       XCTAssertEqual(model?.serviceReady, true, "自動更新中もサービスを稼働中として扱うこと")
+      XCTAssertEqual(model?.message, "表示中のメッセージ", "自動更新の開始時にメッセージを消さないこと")
     }
     for _ in 0..<200 {
       if !model.providerDiscoveryInProgress { break }
@@ -72,6 +74,7 @@ final class SettingsModelAutosaveTests: XCTestCase {
     }
     XCTAssertFalse(model.providerDiscoveryInProgress)
     XCTAssertTrue(model.serviceReady)
+    XCTAssertEqual(model.message, "表示中のメッセージ", "自動更新の完了時にメッセージを置き換えないこと")
     XCTAssertTrue(try XCTUnwrap(model.providers.first).connected)
     XCTAssertEqual(model.providers.first?.models.first?.id, "discovered-model")
     XCTAssertEqual(model.settings.codexPath, "/edited/codex")

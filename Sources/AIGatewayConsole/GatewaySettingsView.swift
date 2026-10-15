@@ -33,14 +33,14 @@ struct GatewaySettingsView: View {
           symbol: model.serviceReady
             ? "checkmark.circle.fill"
             : model.serviceConnection == .failed ? "exclamationmark.triangle.fill" : "clock.fill",
-          color: model.serviceReady ? .green : model.serviceConnection == .failed ? .red : .orange)
+          color: model.serviceReady ? .green : model.serviceConnection == .failed ? .red : .orange,
+          isLoading: model.busy.contains("status"))
         HStack {
           Button("サービスを有効にする") { model.register() }
           Button("状態を更新") { model.reload() }
           Button("システム設定") { GatewayServiceRegistration.openSystemSettings() }
           Button("サービスを停止・解除") { model.unregister() }
         }
-        if model.busy.contains("status") && !model.serviceReady { ProgressView("サービスに接続中") }
         if let message = model.message {
           Label(
             message,
@@ -64,12 +64,15 @@ struct GatewaySettingsView: View {
             title: "Provider接続", value: connectionLabel,
             symbol: connectionConfirmed
               ? "checkmark.circle.fill" : "exclamationmark.circle.fill",
-            color: connectionConfirmed ? .green : .orange)
+            color: connectionConfirmed ? .green : .orange,
+            isLoading: model.providerDiscoveryInProgress || model.busy.contains(selected))
           GatewayStatusCard(
             title: selected == "oauth" ? "ChatGPTログイン" : "APIキー", value: authenticationLabel,
             symbol: authenticationConfirmed
               ? "person.crop.circle.badge.checkmark" : "person.crop.circle.badge.questionmark",
-            color: authenticationConfirmed ? .green : .orange)
+            color: authenticationConfirmed ? .green : .orange,
+            isLoading: model.busy.contains(selected)
+              || (selected == "oauth" && model.busy.contains("oauth.cancel")))
         }
         if selected == "oauth" {
           if !model.account.isEmpty {
@@ -97,7 +100,6 @@ struct GatewaySettingsView: View {
         }
         Button("接続確認・モデル一覧を更新") { model.refresh(selected) }
           .disabled(!model.serviceReady || model.busy.contains(selected))
-        if model.providerDiscoveryInProgress { ProgressView("起動時の接続を確認中") }
       }
       if selected == "oauth" {
         Section("Codex CLI実行ファイル") {
@@ -163,7 +165,6 @@ struct GatewaySettingsView: View {
         Text("各アプリでモデルや推論レベルを指定すると、そのアプリの設定を優先します。")
           .font(.caption).foregroundStyle(.secondary)
       }.disabled(!model.serviceReady)
-      if !model.busy.isEmpty { ProgressView("処理中") }
     }
     .formStyle(.grouped)
     .frame(minWidth: 650, minHeight: 700)
@@ -180,7 +181,11 @@ struct GatewaySettingsView: View {
       Label("変更を自動保存します", systemImage: "clock")
         .foregroundStyle(.secondary)
     case .saving:
-      ProgressView("共有設定を自動保存中")
+      HStack {
+        Text("共有設定を自動保存中")
+        ProgressView().controlSize(.mini).frame(width: 14, height: 14)
+          .accessibilityLabel("共有設定を自動保存中")
+      }
     case .saved:
       Label("共有設定は自動保存済み", systemImage: "checkmark.circle.fill")
         .foregroundStyle(.green)
@@ -231,12 +236,22 @@ private struct GatewayStatusCard: View {
   let value: String
   let symbol: String
   let color: Color
+  var isLoading = false
 
   var body: some View {
     HStack(alignment: .top, spacing: 12) {
       Image(systemName: symbol).font(.title2).foregroundStyle(color)
       VStack(alignment: .leading, spacing: 5) {
-        Text(title).font(.subheadline).foregroundStyle(.secondary)
+        HStack(spacing: 6) {
+          Text(title).font(.subheadline).foregroundStyle(.secondary)
+          ZStack {
+            if isLoading {
+              ProgressView().controlSize(.mini)
+                .accessibilityLabel("\(title)を更新中")
+            }
+          }
+          .frame(width: 14, height: 14)
+        }
         Text(value).font(.title3.weight(.semibold)).foregroundStyle(color)
           .fixedSize(horizontal: false, vertical: true)
       }
