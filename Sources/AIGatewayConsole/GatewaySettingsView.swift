@@ -6,6 +6,7 @@ import SwiftUI
 
 struct GatewaySettingsView: View {
   @ObservedObject var model: GatewaySettingsModel
+  @Environment(\.openWindow) private var openWindow
   @State private var selected = "oauth"
   @State private var apiKey = ""
   private var provider: GatewayProvider? { model.providers.first { $0.id == selected } }
@@ -16,7 +17,10 @@ struct GatewaySettingsView: View {
   }
   private var modelPreference: Binding<String> {
     Binding(
-      get: { preference.wrappedValue.model },
+      get: {
+        let id = preference.wrappedValue.model
+        return availableModels.contains { $0.id == id } ? id : ""
+      },
       set: { model in
         var value = preference.wrappedValue
         guard value.model != model else { return }
@@ -98,8 +102,15 @@ struct GatewaySettingsView: View {
             }
           }.disabled(!model.serviceReady || model.busy.contains(selected))
         }
-        Button("接続確認・モデル一覧を更新") { model.refresh(selected) }
-          .disabled(!model.serviceReady || model.busy.contains(selected))
+        HStack {
+          Button("接続確認・モデル一覧を更新") { model.refresh(selected) }
+            .disabled(!model.serviceReady || model.busy.contains(selected))
+          Button("使用可能モデル一覧…") {
+            model.modelSettingsProvider = selected
+            openWindow(id: "models")
+          }
+          .disabled(!model.canConfigureModels(for: selected))
+        }
       }
       if selected == "oauth" {
         Section("Codex CLI実行ファイル") {
@@ -147,15 +158,17 @@ struct GatewaySettingsView: View {
       }
       Section("共有の既定設定") {
         Toggle("このProviderを有効にする", isOn: preference.enabled)
-        GatewayModelPicker(models: provider?.models ?? [], selection: modelPreference)
+        Text("公開モデル: \(availableModels.count)件")
+          .font(.caption).foregroundStyle(.secondary)
+        GatewayModelPicker(models: availableModels, selection: modelPreference)
           .id(selected)
-        TextField("モデル識別子の自由入力", text: modelPreference)
+          .disabled(availableModels.isEmpty)
         Picker("既定推論レベル", selection: preference.reasoningEffort) {
           Text("自動").tag("")
           ForEach(efforts, id: \.self) { Text($0).tag($0) }
         }
         settingsSaveStatus
-        Text("各アプリでモデルや推論レベルを指定すると、そのアプリの設定を優先します。")
+        Text("各アプリは公開したモデルだけを利用できます。モデルや推論レベルの指定は、共有の既定設定より優先されます。")
           .font(.caption).foregroundStyle(.secondary)
       }.disabled(!model.serviceReady)
     }
@@ -218,10 +231,18 @@ struct GatewaySettingsView: View {
     return model.codexResolvedPath
       ?? (model.codexConfiguredPath.isEmpty ? "検出されていません" : model.codexConfiguredPath)
   }
+  private var availableModels: [GatewayModel] {
+    return (provider?.models ?? []).filter {
+      preference.wrappedValue.modelVisibility?[$0.id] != false
+    }
+  }
   private var efforts: [String] {
-    let id =
-      preference.wrappedValue.model.isEmpty ? provider?.defaultModel : preference.wrappedValue.model
-    return provider?.models.first { $0.id == id }?.reasoningEfforts ?? []
+    let preferred = modelPreference.wrappedValue
+    let automatic =
+      availableModels.first { $0.id == provider?.defaultModel }
+      ?? availableModels.first(where: \.isDefault) ?? availableModels.first
+    let id = preferred.isEmpty ? automatic?.id : preferred
+    return availableModels.first { $0.id == id }?.reasoningEfforts ?? []
   }
 }
 

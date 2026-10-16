@@ -1,4 +1,5 @@
 import Foundation
+import GatewayConfiguration
 import GatewayProtocol
 import XCTest
 
@@ -90,6 +91,39 @@ final class CodexTests: XCTestCase {
     let rpc = FixtureCodex()
     return (CodexProvider(rpc: rpc, settings: settings), rpc)
   }
+  func testOAuthの公開解除を一覧と生成に即時反映する() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let settings = try GatewaySettingsStore(url: directory.appendingPathComponent("settings.json"))
+    let rpc = FixtureCodex()
+    let provider = CodexProvider(rpc: rpc, settings: settings)
+    try await provider.refresh()
+    let initial = await provider.summary()
+    XCTAssertEqual(initial.models.map(\.id), ["test-model"])
+    var configuration = GatewaySettings()
+    var preference = ProviderPreferences()
+    preference.modelVisibility = ["test-model": false]
+    configuration.providers["oauth"] = preference
+    try await settings.save(configuration)
+    let filtered = await provider.summary()
+    let management = await provider.summary(includeAllModels: true)
+    XCTAssertTrue(filtered.models.isEmpty)
+    XCTAssertNil(filtered.defaultModel)
+    XCTAssertEqual(management.models, initial.models)
+    for model in [nil, "test-model", "unknown-model"] as [String?] {
+      do {
+        _ = try await provider.generate(
+          .init(
+            provider: "oauth", model: model,
+            messages: [.init(role: "user", text: "入力")])
+        ) { _ in }
+        XCTFail("非公開モデルと全解除時の生成を拒否すること")
+      } catch { XCTAssertEqual((error as? GatewayError)?.kind, "model_unavailable") }
+    }
+    let starts = await rpc.threadStarts
+    XCTAssertEqual(starts, 0)
+  }
+
   func testCodexの並行会話と個別interruptを分離する() async throws {
     let (provider, rpc) = try fixture()
     try await provider.refresh()

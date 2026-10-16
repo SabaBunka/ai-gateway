@@ -1,5 +1,7 @@
 public struct ProviderPreferences: Codable, Equatable, Sendable {
   public var enabled = true
+  /// 指定のないモデルは公開します。
+  public var modelVisibility: [String: Bool]?
   public var model = ""
   public var reasoningEffort = ""
   public init() {}

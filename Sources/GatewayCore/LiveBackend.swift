@@ -32,9 +32,15 @@ public final class LiveBackend: GatewayBackend, Sendable {
     }
   }
   public func providers() async throws -> [GatewayProvider] {
-    async let a = openai.summary()
-    async let b = gemini.summary()
-    async let c = codex.summary()
+    try await providerSummaries(includeAllModels: false)
+  }
+  public func managementProviders() async throws -> [GatewayProvider] {
+    try await providerSummaries(includeAllModels: true)
+  }
+  private func providerSummaries(includeAllModels: Bool) async throws -> [GatewayProvider] {
+    async let a = openai.summary(includeAllModels: includeAllModels)
+    async let b = gemini.summary(includeAllModels: includeAllModels)
+    async let c = codex.summary(includeAllModels: includeAllModels)
     return try await [c, a, b]
   }
   public func generate(_ request: GatewayGeneration, update: @escaping GenerationUpdateHandler)

@@ -20,6 +20,8 @@ public final class GatewaySettingsAutosaver {
   private var desired: GatewaySettings?
   private var revision = 0
   private var worker: Task<Void, Never>?
+  private var waiting: Task<Void, Never>?
+  private var immediate = false
   private let delay: Duration
   private let persist: (GatewaySettings) async throws -> Void
 
@@ -40,7 +42,9 @@ public final class GatewaySettingsAutosaver {
     return true
   }
 
-  public func schedule(_ value: GatewaySettings) {
+  public func schedule(_ value: GatewaySettings, immediately: Bool = false) {
+    immediate = immediately
+    waiting?.cancel()
     revision += 1
     desired = value
     changeState(.waiting)
@@ -67,7 +71,12 @@ public final class GatewaySettingsAutosaver {
     defer { worker = nil }
     while let value = desired {
       let token = revision
-      try? await Task.sleep(for: delay)
+      if !immediate {
+        let waiting = Task<Void, Never> { [delay] in try? await Task.sleep(for: delay) }
+        self.waiting = waiting
+        await waiting.value
+        self.waiting = nil
+      }
       guard token == revision else { continue }
       if value == savedSettings {
         desired = nil

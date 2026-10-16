@@ -66,7 +66,7 @@ struct GatewayModelPicker: View {
     }
     if !searchFocused {
       Picker("既定モデル", selection: $selection) {
-        Text("Providerの既定値").tag("")
+        Text("公開モデルから自動選択").tag("")
         ForEach(matchingModels) { entry in Text(entry.name).tag(entry.id) }
         if !selection.isEmpty, !matchingModels.contains(where: { $0.id == selection }) {
           Text(models.first(where: { $0.id == selection })?.name ?? selection).tag(selection)

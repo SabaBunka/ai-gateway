@@ -10,11 +10,15 @@ final class GatewaySettingsModel: ObservableObject {
     didSet {
       guard !applyingRemoteSettings, settings != oldValue else { return }
       settingsRevision += 1
-      settingsSaver.schedule(settings)
+      let visibilityChanged =
+        settings.providers.mapValues(\.modelVisibility)
+        != oldValue.providers.mapValues(\.modelVisibility)
+      settingsSaver.schedule(settings, immediately: visibilityChanged)
     }
   }
   @Published private(set) var settingsSaveState = GatewaySettingsSaveState.idle
   var hasUnsavedSettings: Bool { settingsSaver.hasUnsavedChanges }
+  @Published var modelSettingsProvider = "oauth"
   @Published var providers: [GatewayProvider] = []
   @Published var account = ""
   @Published var message: String?
@@ -186,6 +190,23 @@ final class GatewaySettingsModel: ObservableObject {
       self.reload()
     }
   }
+  func canConfigureModels(for provider: String) -> Bool {
+    serviceReady && providers.contains { $0.id == provider && $0.connected && !$0.models.isEmpty }
+      && !busy.contains(provider)
+  }
+
+  func setModelsEnabled(_ ids: [String], enabled: Bool, provider: String) {
+    var preference = settings.providers[provider] ?? ProviderPreferences()
+    var visibility = preference.modelVisibility ?? [:]
+    for id in ids { visibility[id] = enabled ? nil : false }
+    preference.modelVisibility = visibility.isEmpty ? nil : visibility
+    if !enabled && ids.contains(preference.model) {
+      preference.model = ""
+      preference.reasoningEffort = ""
+    }
+    settings.providers[provider] = preference
+  }
+
   func retrySettingsSave() {
     settingsSaver.retry()
   }

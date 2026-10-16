@@ -17,7 +17,7 @@ struct ManagementDispatcher: Sendable {
       let discoveringProviders = await discovery.isRunning
       return .object([
         "providerDiscoveryInProgress": .bool(discoveringProviders),
-        "providers": try .encode(await backend.providers()),
+        "providers": try .encode(await backend.managementProviders()),
         "settings": try .encode(configuration),
         "account": await backend.accountInfo(),
         "codexExecutable": .object([

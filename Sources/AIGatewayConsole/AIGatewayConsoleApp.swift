@@ -44,6 +44,10 @@ struct AIGatewayConsoleApp: App {
       #endif
     }
     .defaultSize(width: 650, height: 750)
+    Window("使用可能モデル一覧", id: "models") {
+      GatewayModelSettingsView(model: settingsModel)
+    }
+    .defaultSize(width: 620, height: 560)
   }
 }
 

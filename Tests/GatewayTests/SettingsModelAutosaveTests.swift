@@ -45,6 +45,58 @@ final class SettingsModelAutosaveTests: XCTestCase {
   }
 
   @MainActor
+  func testモデル一覧ボタンの条件とチェック変更の即時保存() async throws {
+    let fixture = SettingsManagementFixture()
+    fixture.providers = [
+      .init(
+        id: "openai", name: "OpenAI", configured: true, connected: true,
+        models: [.init(id: "first"), .init(id: "second")])
+    ]
+    var preference = ProviderPreferences()
+    preference.model = "first"
+    preference.reasoningEffort = "medium"
+    fixture.settings.providers["openai"] = preference
+    let model = GatewaySettingsModel(
+      perform: { try fixture.perform($0, params: $1) }, status: { .enabled })
+    XCTAssertFalse(model.canConfigureModels(for: "openai"))
+    model.reload()
+    try await waitForStatus(model)
+    XCTAssertTrue(model.canConfigureModels(for: "openai"))
+    model.providers[0].connected = false
+    XCTAssertFalse(model.canConfigureModels(for: "openai"))
+    model.providers[0].connected = true
+    model.providers[0].models = []
+    XCTAssertFalse(model.canConfigureModels(for: "openai"))
+    model.providers = fixture.providers
+    model.busy.insert("openai")
+    XCTAssertFalse(model.canConfigureModels(for: "openai"))
+    model.busy.remove("openai")
+    model.settings.codexPath = "/edited/codex"
+    try await Task.sleep(for: .milliseconds(10))
+    XCTAssertEqual(fixture.saves, 0, "文字入力はまとめて保存すること")
+    model.setModelsEnabled(["first"], enabled: false, provider: "openai")
+    for _ in 0..<50 {
+      if fixture.saves > 0 { break }
+      try await Task.sleep(for: .milliseconds(2))
+    }
+    XCTAssertEqual(fixture.saves, 1, "保存操作なしで反映すること")
+    XCTAssertEqual(fixture.settings.providers["openai"]?.modelVisibility, ["first": false])
+    XCTAssertEqual(model.settings.providers["openai"]?.model, "")
+    XCTAssertEqual(model.settings.providers["openai"]?.reasoningEffort, "")
+    XCTAssertEqual(model.providers[0].models.count, 2, "解除後も一覧へ戻せること")
+    model.setModelsEnabled(["first", "second"], enabled: false, provider: "openai")
+    let allDisabled = await model.flushSettings()
+    XCTAssertTrue(allDisabled)
+    XCTAssertEqual(
+      fixture.settings.providers["openai"]?.modelVisibility,
+      ["first": false, "second": false])
+    model.setModelsEnabled(["first", "second"], enabled: true, provider: "openai")
+    let allEnabled = await model.flushSettings()
+    XCTAssertTrue(allEnabled)
+    XCTAssertNil(fixture.settings.providers["openai"]?.modelVisibility)
+  }
+
+  @MainActor
   func test起動時の接続確認結果を自動反映し未保存の編集を保持する() async throws {
     let fixture = SettingsManagementFixture()
     fixture.discoveringProviders = true

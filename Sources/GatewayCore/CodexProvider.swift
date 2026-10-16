@@ -31,13 +31,13 @@ public actor CodexProvider {
       await client.configure(path: settings.snapshot().codexPath)
     }
   }
-  public func summary() async -> GatewayProvider {
+  public func summary(includeAllModels: Bool = false) async -> GatewayProvider {
     let preference = await settings.snapshot().providers["oauth"] ?? ProviderPreferences()
+    let selection = ProviderModelSelection(models: models, preference: preference)
     return .init(
       id: "oauth", name: "ChatGPT サブスク", configured: account != .null, connected: account != .null,
-      enabled: preference.enabled, models: models,
-      defaultModel: preference.model.nilIfEmpty ?? models.first(where: \.isDefault)?.id
-        ?? models.first?.id,
+      enabled: preference.enabled, models: includeAllModels ? models : selection.models,
+      defaultModel: selection.defaultModel,
       defaultReasoningEffort: preference.reasoningEffort.nilIfEmpty, supportsOutputLimit: false,
       supportsWebSearch: true)
   }
@@ -182,10 +182,8 @@ public actor CodexProvider {
     guard account != .null else {
       throw GatewayError("authentication_required", "GatewayでChatGPTへログインしてください。")
     }
-    let model =
-      request.model?.nilIfEmpty ?? preference.model.nilIfEmpty ?? models.first(where: \.isDefault)?
-      .id ?? models.first?.id
-    guard let model else { throw GatewayError("model_unavailable", "モデルがありません。接続を更新してください。") }
+    let model = try ProviderModelSelection(models: models, preference: preference).resolve(
+      request.model)
     let effort = request.reasoningEffort?.nilIfEmpty ?? preference.reasoningEffort.nilIfEmpty
     if let effort, !effort.isEmpty,
       !(models.first { $0.id == model }?.reasoningEfforts ?? []).contains(effort)

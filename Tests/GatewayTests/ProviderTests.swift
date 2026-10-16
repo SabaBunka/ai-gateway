@@ -1,4 +1,5 @@
 import Foundation
+import GatewayConfiguration
 import GatewayProtocol
 import XCTest
 
@@ -22,6 +23,7 @@ private final class MemoryCredentials: CredentialStorage, @unchecked Sendable {
 private actor FixtureHTTP: ProviderHTTP {
   var requests: [URLRequest] = []
   let kind: APIProvider.Kind
+  let modelIDs: [String]
   let incomplete: Bool
   let hold: Bool
   var paused: CheckedContinuation<Void, Never>?
@@ -29,7 +31,11 @@ private actor FixtureHTTP: ProviderHTTP {
     paused?.resume()
     paused = nil
   }
-  init(kind: APIProvider.Kind, incomplete: Bool = false, hold: Bool = false) {
+  init(
+    kind: APIProvider.Kind, incomplete: Bool = false, hold: Bool = false,
+    modelIDs: [String] = ["gpt-5-mini"]
+  ) {
+    self.modelIDs = modelIDs
     self.kind = kind
     self.incomplete = incomplete
     self.hold = hold
@@ -37,7 +43,7 @@ private actor FixtureHTTP: ProviderHTTP {
   func json(_ request: URLRequest) async throws -> JSONValue {
     requests.append(request)
     return kind == .openai
-      ? .object(["data": .array([.object(["id": "gpt-5-mini"])])])
+      ? .object(["data": .array(modelIDs.map { .object(["id": .string($0)]) })])
       : .object([
         "models": .array([
           .object([
@@ -89,6 +95,65 @@ private actor FixtureHTTP: ProviderHTTP {
 }
 
 final class ProviderTests: XCTestCase {
+  func test公開モデルの絞り込みを保存し一覧と生成に適用する() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let url = directory.appendingPathComponent("settings.json")
+    let settings = try GatewaySettingsStore(url: url)
+    for kind in [APIProvider.Kind.openai, .gemini] {
+      let http = FixtureHTTP(kind: kind, modelIDs: ["gpt-5-mini", "gpt-5"])
+      let provider = APIProvider(
+        kind: kind, storage: MemoryCredentials(), http: http, settings: settings)
+      _ = try await provider.refresh()
+      let initial = try await provider.summary()
+      XCTAssertFalse(initial.models.isEmpty, "初期状態はすべて公開すること")
+      var configuration = await settings.snapshot()
+      var preference = ProviderPreferences()
+      preference.model = initial.models[0].id
+      preference.modelVisibility = [initial.models[0].id: false]
+      configuration.providers[kind.rawValue] = preference
+      try await settings.save(configuration)
+      let reloaded = try GatewaySettingsStore(url: url)
+      let stored = await reloaded.snapshot()
+      XCTAssertEqual(stored, configuration)
+      _ = try await provider.refresh()
+      let filtered = try await provider.summary()
+      let management = try await provider.summary(includeAllModels: true)
+      XCTAssertEqual(management.models, initial.models, "管理画面では解除したモデルも表示すること")
+      XCTAssertFalse(filtered.models.contains { $0.id == initial.models[0].id })
+      XCTAssertEqual(filtered.defaultModel, filtered.models.first?.id)
+      let before = await http.requests.count
+      do {
+        _ = try await provider.generate(
+          .init(
+            provider: kind.rawValue, model: initial.models[0].id,
+            messages: [.init(role: "user", text: "入力")])
+        ) { _ in }
+        XCTFail("公開していないモデルの直接指定を拒否すること")
+      } catch { XCTAssertEqual((error as? GatewayError)?.kind, "model_unavailable") }
+      if filtered.models.isEmpty {
+        XCTAssertNil(filtered.defaultModel)
+        do {
+          _ = try await provider.generate(
+            .init(
+              provider: kind.rawValue,
+              messages: [.init(role: "user", text: "入力")])
+          ) { _ in }
+          XCTFail("全解除時は既定モデルでも生成しないこと")
+        } catch { XCTAssertEqual((error as? GatewayError)?.kind, "model_unavailable") }
+        let after = await http.requests.count
+        XCTAssertEqual(before, after)
+      } else {
+        let response = try await provider.generate(
+          .init(
+            provider: kind.rawValue,
+            messages: [.init(role: "user", text: "入力")])
+        ) { _ in }
+        XCTAssertEqual(response.model, filtered.defaultModel)
+      }
+    }
+  }
+
   func test両ProviderがstreamとUsageを変換し認証情報を返さない() async throws {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
       .appendingPathComponent("settings.json")
@@ -118,10 +183,10 @@ final class ProviderTests: XCTestCase {
       }
     }
   }
-  func test検索非対応モデルと推論設定をHTTP送信前に拒否する() async throws {
+  func test検索非対応モデルと推論設定を生成HTTP送信前に拒否する() async throws {
     let settings = try GatewaySettingsStore(
       url: URL(fileURLWithPath: "/private/tmp/ag-search-options-\(UUID().uuidString).json"))
-    let http = FixtureHTTP(kind: .openai)
+    let http = FixtureHTTP(kind: .openai, modelIDs: ["text-embedding-3-small", "gpt-5"])
     let provider = APIProvider(
       kind: .openai, storage: MemoryCredentials(), http: http, settings: settings)
     for (model, effort) in [("text-embedding-3-small", nil), ("gpt-5", "minimal")] {
@@ -135,7 +200,8 @@ final class ProviderTests: XCTestCase {
       } catch { XCTAssertEqual((error as? GatewayError)?.kind, "unsupported_option") }
     }
     let requests = await http.requests
-    XCTAssertTrue(requests.isEmpty)
+    XCTAssertEqual(requests.count, 1)
+    XCTAssertEqual(requests.first?.url?.path, "/v1/models")
   }
 
   func test途中切断を成功として返さない() async throws {

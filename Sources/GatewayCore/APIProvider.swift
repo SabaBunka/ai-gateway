@@ -21,13 +21,14 @@ public actor APIProvider {
     self.http = http
     self.settings = settings
   }
-  public func summary() async throws -> GatewayProvider {
+  public func summary(includeAllModels: Bool = false) async throws -> GatewayProvider {
     let preference = await settings.snapshot().providers[kind.rawValue] ?? ProviderPreferences()
+    let selection = ProviderModelSelection(models: models, preference: preference)
     return GatewayProvider(
       id: kind.rawValue, name: kind == .openai ? "OpenAI API" : "Google Gemini API",
       configured: !(try await credentials.read()).isEmpty, connected: verified,
-      enabled: preference.enabled, models: models,
-      defaultModel: preference.model.nilIfEmpty ?? models.first?.id,
+      enabled: preference.enabled, models: includeAllModels ? models : selection.models,
+      defaultModel: selection.defaultModel,
       defaultReasoningEffort: preference.reasoningEffort.nilIfEmpty, supportsWebSearch: true)
   }
   public func saveKey(_ value: String) async throws {
@@ -78,15 +79,10 @@ public actor APIProvider {
     guard !key.isEmpty else {
       throw GatewayError("authentication_required", "GatewayでAPIキーを設定してください。")
     }
-    var model = request.model?.nilIfEmpty ?? preference.model.nilIfEmpty
-    if model == nil {
-      if models.isEmpty { _ = try await refresh() }
-      model = models.first?.id
-    }
+    if models.isEmpty { _ = try await refresh() }
     guard generation == revision else { throw GatewayError.cancelled }
-    guard let model else { throw GatewayError("model_unavailable", "利用可能なモデルがありません。") }
-    let identifier =
-      kind == .gemini && model.hasPrefix("models/") ? String(model.dropFirst(7)) : model
+    let identifier = try ProviderModelSelection(models: models, preference: preference).resolve(
+      request.model)
     let effort = request.reasoningEffort?.nilIfEmpty ?? preference.reasoningEffort.nilIfEmpty
     if let effort, !effort.isEmpty {
       guard kind == .openai, Self.efforts(identifier).contains(effort) else {

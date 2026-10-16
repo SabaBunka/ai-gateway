@@ -54,11 +54,11 @@ AI Gatewayに接続する外部クライアントのコーディングエージ�
 | `gemini` | Google Gemini API | 対応。省略時16384 |
 | `oauth` | ChatGPTサブスク | 非対応。`maxOutputTokens`を省略する |
 
-起動直後や更新中はモデル一覧が空の場合があるため、再取得できるUIを用意する。API Providerの`configured`はAPIキーが設定済み、`connected`はモデル取得または生成を検証済みの状態。OAuthでは両方ともChatGPTアカウントを認証済みの状態を示し、モデル取得完了を意味しない。これらは`enabled`とは独立し、次回生成の成功保証ではない。
+`models`には、取得済みモデルのうちConsoleの「使用可能モデル一覧」でチェックがオンのものだけを返す。初期状態はすべてオンで、新しく取得したモデルもオンになる。設定変更は次の`providers.list`・生成要求から適用されるため、一覧を再取得できるUIを用意する。全解除時や起動直後・更新中には空配列になることがある。空の場合はモデルを自由入力させず、必要に応じてConsoleで接続・公開設定を確認するよう案内する。API Providerの`configured`はAPIキーが設定済み、`connected`はモデル取得または生成を検証済みの状態。OAuthでは両方ともChatGPTアカウントを認証済みの状態を示し、モデル取得完了を意味しない。これらは`enabled`とは独立し、次回生成の成功保証ではない。
 
-`model`・`reasoningEffort`は省略または空白を除いて空文字なら共有既定値を使う。明示指定は要求ごとの上書きで、共有設定へ保存しない。既定モデルも未指定なら、APIでは一覧の先頭、OAuthでは`isDefault`がtrueのモデル（なければ先頭）を使う。選択できなければ`model_unavailable`。
+`model`・`reasoningEffort`は省略または空白を除いて空文字なら共有既定値を使う。明示指定は要求ごとの上書きで、共有設定へ保存しない。共有既定モデルが未指定または公開対象外なら、公開一覧内の`isDefault`がtrueのモデル（なければ先頭）を使う。`defaultModel`もこの選択規則による公開中のモデルだけを返し、公開モデルがなければ省略する。選択できなければ`model_unavailable`。
 
-自由入力モデルも指定できるが、上流が拒否する場合がある。推論値はmodelの`reasoningEfforts`から選び、空配列なら省略する。未確認の推論値は共有既定値も含め`unsupported_option`になる。出力上限は`supportsOutputLimit`を確認する。モデルの利用権限・上限・rate limitは上流が適用する。
+クライアントのモデル選択・検索は返された`models`だけを対象にする。非公開・未取得のモデルを直接指定すると`model_unavailable`になる。設定変更後に選択済みモデルが使えなくなった場合は一覧を再取得し、利用者に選び直してもらう。推論値はmodelの`reasoningEfforts`から選び、空配列なら省略する。未確認の推論値は共有既定値も含め`unsupported_option`になる。出力上限は`supportsOutputLimit`を確認する。モデルの利用権限・上限・rate limitは上流が適用する。
 
 ### 生成要求
 
