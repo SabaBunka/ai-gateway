@@ -7,5 +7,5 @@ public struct UsageDisplaySettings: Codable, Equatable, Sendable {
 }
 
 public enum UsageDisplayFormat {
-  public static let defaultValue = "5h 残{5h} / 週 残{week}{warning}"
+  public static let defaultValue = "残 5H{5h} 週{week}{warning}"
 }

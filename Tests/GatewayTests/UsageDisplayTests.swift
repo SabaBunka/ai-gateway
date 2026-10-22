@@ -128,7 +128,7 @@ final class UsageDisplayTests: XCTestCase {
     let snapshot = UsageDisplaySnapshot(settings: .init(), connected: true, limits: limits)
     XCTAssertEqual(snapshot.fiveHourRemaining, 0)
     XCTAssertEqual(snapshot.weeklyRemaining, 74)
-    XCTAssertEqual(UsageDisplaySnapshot(settings: .init(), connected: true).title, "5h 残— / 週 残—")
+    XCTAssertEqual(UsageDisplaySnapshot(settings: .init(), connected: true).title, "残 5H— 週—")
   }
 
   func testDisplaySettingsAreIndependentAndValidated() async throws {
