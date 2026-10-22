@@ -92,11 +92,10 @@ final class MenuBarDelegate: NSObject, NSApplicationDelegate {
       title: "表示書式を設定…", action: #selector(showFormatWindow), keyEquivalent: "")
     format.target = self
     menu.addItem(format)
-    let display = NSMenuItem(title: "使用量を表示", action: #selector(toggleDisplay), keyEquivalent: "")
-    display.target = self
-    display.state = settings.enabled ? .on : .off
-    display.isEnabled = !saving && !formatModel.dirty
-    menu.addItem(display)
+    let console = NSMenuItem(
+      title: "設定（AI-Gatewayコンソール）を開く", action: #selector(openConsole), keyEquivalent: "")
+    console.target = self
+    menu.addItem(console)
     menu.autoenablesItems = false
     intervals.autoenablesItems = false
     item.menu = menu
@@ -113,10 +112,21 @@ final class MenuBarDelegate: NSObject, NSApplicationDelegate {
     value.intervalMinutes = sender.tag
     save(value)
   }
-  @objc private func toggleDisplay() {
-    var value = settings
-    value.enabled.toggle()
-    save(value)
+  @objc private func openConsole() {
+    Task {
+      do {
+        let applicationURL = try GatewayCodeIdentity.serviceApplicationURL()
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        _ = try await NSWorkspace.shared.openApplication(
+          at: applicationURL, configuration: configuration)
+      } catch {
+        let alert = NSAlert()
+        alert.messageText = "AI Gateway Consoleを開けませんでした"
+        alert.informativeText = "同梱のConsoleアプリを確認して再試行してください。"
+        alert.runModal()
+      }
+    }
   }
   private func save(_ value: UsageDisplaySettings) {
     guard !saving else { return }
@@ -126,7 +136,6 @@ final class MenuBarDelegate: NSObject, NSApplicationDelegate {
       do {
         _ = try await client.perform("usageDisplay.save", params: .encode(value))
         settings = value
-        if !value.enabled { NSApplication.shared.terminate(nil) }
       } catch {
         let alert = NSAlert()
         alert.messageText = "表示設定を保存できませんでした"
