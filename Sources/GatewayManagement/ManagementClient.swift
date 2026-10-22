@@ -17,10 +17,6 @@ public actor ManagementClient {
       ? GatewayManagementConstants.menuBarMachServiceName
       : GatewayManagementConstants.machServiceName
   }
-  public func setMenuBarLoginItem(enabled: Bool) async throws -> MenuBarLoginItemState {
-    try await perform("usageDisplay.loginItem.set", params: .object(["enabled": .bool(enabled)]))
-      .decode()
-  }
   public func usageDisplaySnapshot() async throws -> UsageDisplaySnapshot {
     try await perform("usageDisplay.snapshot").decode()
   }

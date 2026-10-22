@@ -34,11 +34,9 @@ final class UsageDisplayTests: XCTestCase {
     first = nil
     let replacement = try MenuBarInstanceLock(directory: directory)
     XCTAssertNotNil(replacement)
-    XCTAssertFalse(MenuBarLoginItemState.off.registered)
-    XCTAssertTrue(MenuBarLoginItemState.requiresApproval.registered)
   }
 
-  func testLoginLaunchedHelperSuppressesServiceLaunch() async throws {
+  func testConnectedHelperSuppressesDuplicateServiceLaunch() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }

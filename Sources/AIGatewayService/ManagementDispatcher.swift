@@ -21,14 +21,10 @@ struct ManagementDispatcher: Sendable {
       try await backend.saveUsageDisplay(value)
     case "usageDisplay.refresh":
       await usageDisplay?.refreshAfterWake()
-    case "usageDisplay.loginItem.set":
-      guard let enabled = params["enabled"].bool else { throw GatewayError.invalidParams }
-      return try .encode(await MenuBarLoginItem.setEnabled(enabled))
     case "usageDisplay.snapshot":
       guard let usageDisplay else { throw GatewayError.disconnected }
       var snapshot = try await usageDisplay.snapshot()
       snapshot.format = try await backend.usageDisplayFormat()
-      snapshot.loginItemState = await MenuBarLoginItem.state
       return try .encode(snapshot)
     case "health": return .object(["protocolVersion": .number(Double(GatewayConstants.version))])
     case "status":

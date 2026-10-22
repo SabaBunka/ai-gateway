@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 import GatewayProtocol
 
-/// ログイン項目とサービスが同時に起動しても、表示プロセスは一つだけにします。
+/// サービスや手動操作から重複して起動されても、表示プロセスは一つだけにします。
 public final class MenuBarInstanceLock {
   private let descriptor: Int32
   public init?(

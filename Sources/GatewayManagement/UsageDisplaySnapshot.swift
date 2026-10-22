@@ -4,7 +4,6 @@ import GatewayProtocol
 
 public struct UsageDisplaySnapshot: Codable, Sendable {
   public var format = UsageDisplayFormat.defaultValue
-  public var loginItemState: MenuBarLoginItemState = .off
   public var settings: UsageDisplaySettings
   public var connected: Bool
   public var fiveHourRemaining: Int?

@@ -29,7 +29,7 @@ trap 'exit 1' HUP INT TERM
 app="$staging/AI Gateway Console.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Library/LaunchAgents"
 cp "$bin_path/AIGatewayConsole" "$app/Contents/MacOS/AIGatewayConsole"
-helper="$app/Contents/Library/LoginItems/AIGatewayMenuBar.app"
+helper="$app/Contents/Helpers/AIGatewayMenuBar.app"
 mkdir -p "$helper/Contents/MacOS"
 cp "$bin_path/AIGatewayMenuBar" "$helper/Contents/MacOS/AIGatewayMenuBar"
 cat > "$helper/Contents/Info.plist" <<'PLIST'
@@ -69,7 +69,7 @@ cat > "$app/Contents/Library/LaunchAgents/com.ai-gateway.console.agent.plist" <<
 <plist version="1.0"><dict>
 <key>Label</key><string>com.ai-gateway.console.agent</string>
 <key>BundleProgram</key><string>Contents/MacOS/AIGatewayService</string>
-<key>MachServices</key><dict><key>com.ai-gateway.management</key><true/><key>com.ai-gateway.menubar</key><true/></dict>
+<key>MachServices</key><dict><key>com.ai-gateway.management</key><true/><key>com.ai-gateway.management.menubar</key><true/></dict>
 <key>RunAtLoad</key><true/>
 <key>KeepAlive</key><true/>
 <key>ProcessType</key><string>Interactive</string>

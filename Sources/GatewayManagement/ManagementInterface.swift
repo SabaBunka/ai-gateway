@@ -36,14 +36,11 @@ public enum GatewayCodeIdentity {
     throw GatewayError("bundle_required", "管理接続には署名済みのAI Gateway Console.appが必要です。")
   }
   public static func serviceApplicationURL() throws -> URL {
-    let app = try applicationURL()
+    try serviceApplicationURL(application: applicationURL())
+  }
+  static func serviceApplicationURL(application app: URL) throws -> URL {
     guard app.lastPathComponent == "AIGatewayMenuBar.app" else { return app }
-    let host = app.deletingLastPathComponent().deletingLastPathComponent()
-      .deletingLastPathComponent().deletingLastPathComponent()
-    guard host.pathExtension == "app" else {
-      throw GatewayError("bundle_required", "同梱アプリから起動してください。")
-    }
-    return host
+    return try applicationURL(executable: app.deletingLastPathComponent())
   }
   public static func requirement(for url: URL) throws -> String {
     var code: SecStaticCode?

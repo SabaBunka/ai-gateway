@@ -2,7 +2,6 @@ import AppKit
 import GatewayConfiguration
 import GatewayManagement
 import GatewayProtocol
-import ServiceManagement
 
 @MainActor
 final class MenuBarDelegate: NSObject, NSApplicationDelegate {
@@ -14,7 +13,6 @@ final class MenuBarDelegate: NSObject, NSApplicationDelegate {
   private var latestSnapshot: UsageDisplaySnapshot?
   private var polling: Task<Void, Never>?
   private var saving = false
-  private var loginItemState: MenuBarLoginItemState = .off
   private var terminationSignal: DispatchSourceSignal?
 
   func applicationDidFinishLaunching(_ notification: Notification) {
@@ -48,7 +46,6 @@ final class MenuBarDelegate: NSObject, NSApplicationDelegate {
           if !editing && revision == formatModel.revision { formatModel.accept(snapshot.format) }
           snapshot.format = formatModel.text
           latestSnapshot = snapshot
-          loginItemState = snapshot.loginItemState
           settings = snapshot.settings
           render(snapshot)
         } catch {
@@ -95,17 +92,11 @@ final class MenuBarDelegate: NSObject, NSApplicationDelegate {
       title: "表示書式を設定…", action: #selector(showFormatWindow), keyEquivalent: "")
     format.target = self
     menu.addItem(format)
-    let login = NSMenuItem(
-      title: loginItemState == .requiresApproval ? "ログイン時に起動（許可待ち）" : "ログイン時に起動",
-      action: #selector(toggleLoginItem), keyEquivalent: "")
-    login.target = self
-    login.state = loginItemState == .requiresApproval ? .mixed : loginItemState == .on ? .on : .off
-    login.isEnabled = !saving
-    menu.addItem(login)
-    let off = NSMenuItem(title: "表示をオフ", action: #selector(turnOff), keyEquivalent: "")
-    off.target = self
-    off.isEnabled = !saving && !formatModel.dirty
-    menu.addItem(off)
+    let display = NSMenuItem(title: "使用量を表示", action: #selector(toggleDisplay), keyEquivalent: "")
+    display.target = self
+    display.state = settings.enabled ? .on : .off
+    display.isEnabled = !saving && !formatModel.dirty
+    menu.addItem(display)
     menu.autoenablesItems = false
     intervals.autoenablesItems = false
     item.menu = menu
@@ -122,26 +113,9 @@ final class MenuBarDelegate: NSObject, NSApplicationDelegate {
     value.intervalMinutes = sender.tag
     save(value)
   }
-  @objc private func toggleLoginItem() {
-    guard !saving else { return }
-    saving = true
-    let enabled = !loginItemState.registered
-    Task {
-      defer { saving = false }
-      do {
-        loginItemState = try await client.setMenuBarLoginItem(enabled: enabled)
-        if loginItemState == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
-      } catch {
-        let alert = NSAlert()
-        alert.messageText = "ログイン項目を変更できませんでした"
-        alert.informativeText = "サービスへの接続と、システム設定のログイン項目を確認してください。"
-        alert.runModal()
-      }
-    }
-  }
-  @objc private func turnOff() {
+  @objc private func toggleDisplay() {
     var value = settings
-    value.enabled = false
+    value.enabled.toggle()
     save(value)
   }
   private func save(_ value: UsageDisplaySettings) {

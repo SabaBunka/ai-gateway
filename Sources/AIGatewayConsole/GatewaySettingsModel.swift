@@ -113,7 +113,7 @@ final class GatewaySettingsModel: ObservableObject {
       if current == .enabled {
         reload()
       } else if current == .requiresApproval {
-        message = "システム設定でAI Gatewayのバックグラウンド実行を許可してから「状態を更新」を押してください。"
+        message = "システム設定の「ログイン項目」で「AI Gateway Console.app」のバックグラウンド動作を許可してから「状態を更新」を押してください。"
       } else {
         messageIsError = true
         message = "サービスの登録を確認できません。アプリ内のサービス実行ファイルと署名を確認してください。"
@@ -122,7 +122,7 @@ final class GatewaySettingsModel: ObservableObject {
       status()
       if registrationStatus == .requiresApproval {
         GatewayServiceRegistration.openSystemSettings()
-        message = "システム設定でAI Gatewayのバックグラウンド実行を許可してから「状態を更新」を押してください。"
+        message = "システム設定の「ログイン項目」で「AI Gateway Console.app」のバックグラウンド動作を許可してから「状態を更新」を押してください。"
       } else {
         messageIsError = true
         message = serviceError("サービスを登録できませんでした", error: error)
@@ -163,7 +163,7 @@ final class GatewaySettingsModel: ObservableObject {
       messageIsError = false
       message =
         registrationStatus == .requiresApproval
-        ? "システム設定でAI Gatewayのバックグラウンド実行を許可してください。"
+        ? "システム設定の「ログイン項目」で「AI Gateway Console.app」のバックグラウンド動作を許可してください。"
         : "「サービスを有効にする」を押して共有サービスを登録してください。"
       return
     }

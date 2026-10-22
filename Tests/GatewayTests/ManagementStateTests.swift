@@ -18,4 +18,17 @@ final class ManagementStateTests: XCTestCase {
       try GatewayCodeIdentity.applicationURL(executable: URL(fileURLWithPath: "/usr/bin/true")))
   }
 
+  func test同梱ヘルパーから親アプリを特定する() throws {
+    let app = URL(fileURLWithPath: "/private/tmp/Gateway Test.app", isDirectory: true)
+    let executable = app.appendingPathComponent(GatewayManagementConstants.menuBarRelativePath)
+    let helper = try GatewayCodeIdentity.applicationURL(executable: executable)
+    XCTAssertEqual(
+      try GatewayCodeIdentity.serviceApplicationURL(application: helper), app)
+    XCTAssertEqual(
+      try GatewayCodeIdentity.serviceApplicationURL(application: app), app)
+    XCTAssertThrowsError(
+      try GatewayCodeIdentity.serviceApplicationURL(
+        application: URL(fileURLWithPath: "/private/tmp/AIGatewayMenuBar.app")))
+  }
+
 }

@@ -56,6 +56,10 @@ struct GatewaySettingsView: View {
         }
         Text("Consoleを終了してもサービスは動き続けます。認証情報はクライアントへ渡しません。")
           .font(.caption).foregroundStyle(.secondary)
+        Text(
+          "バックグラウンド動作の許可は、システム設定の「一般」→「ログイン項目」の「アプリのバックグラウンドでのアクティビティ」にある「AI Gateway Console.app」で変更できます。"
+        )
+        .font(.caption).foregroundStyle(.secondary)
       }
       Section("Provider") {
         Picker("接続先", selection: $selected) {
@@ -126,7 +130,7 @@ struct GatewaySettingsView: View {
       if selected == "oauth" {
         Section("メニューバーの使用量表示") {
           Toggle(
-            "使用量の残りを表示",
+            "使用量を表示",
             isOn: Binding(
               get: { model.usageDisplaySettings.enabled },
               set: { enabled in
@@ -146,8 +150,10 @@ struct GatewaySettingsView: View {
           ) {
             ForEach(UsageDisplaySettings.intervals, id: \.self) { Text("\($0)").tag($0) }
           }
-          Text("ChatGPT接続中にCodex利用枠の残量を表示します。Consoleを終了しても動作し、オフにすると表示アプリも終了します。")
-            .font(.caption).foregroundStyle(.secondary)
+          Text(
+            "ChatGPT接続中にCodex利用枠の残量を表示します。有効な間はログイン後も自動で表示し、Consoleを終了しても動作します。オフにすると表示アプリも終了します。再表示するには、この設定をオンにしてください。"
+          )
+          .font(.caption).foregroundStyle(.secondary)
           if let error = model.usageDisplayError { Text(error).foregroundStyle(.red) }
         }.disabled(!model.serviceReady || !model.usageDisplayLoaded || model.usageDisplaySaving)
         Section("Codex CLI実行ファイル") {
