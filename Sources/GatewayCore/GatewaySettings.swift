@@ -39,6 +39,23 @@ public actor GatewaySettingsStore {
     try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path.path)
     display = settings
   }
+  public func usageDisplayFormat() throws -> String {
+    let path = url.deletingLastPathComponent().appendingPathComponent("usage-display-format.txt")
+    guard FileManager.default.fileExists(atPath: path.path) else {
+      return UsageDisplayFormat.defaultValue
+    }
+    return try String(contentsOf: path, encoding: .utf8)
+  }
+  public func saveUsageDisplayFormat(_ format: String) throws {
+    guard format.utf8.count <= 4096 else { throw GatewayError.invalidParams }
+    let directory = url.deletingLastPathComponent()
+    try FileManager.default.createDirectory(
+      at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    try GatewayPaths.validateDirectory(directory.path, create: false)
+    let path = directory.appendingPathComponent("usage-display-format.txt")
+    try Data(format.utf8).write(to: path, options: .atomic)
+    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path.path)
+  }
   public func snapshot() -> GatewaySettings { value }
   public func save(_ settings: GatewaySettings) throws {
     let directory = url.deletingLastPathComponent()

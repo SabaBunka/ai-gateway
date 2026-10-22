@@ -41,7 +41,7 @@ let package = Package(
       name: "GatewayTests",
       dependencies: [
         "GatewayCore", "GatewayClient", "GatewayManagement", "GatewayConfiguration",
-        "AIGatewayConsole", "AIGatewayService",
+        "AIGatewayConsole", "AIGatewayService", "AIGatewayMenuBar",
       ]),
   ]
 )

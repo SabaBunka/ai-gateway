@@ -4,6 +4,7 @@ import GatewayManagement
 import GatewayProtocol
 import XCTest
 
+@testable import AIGatewayMenuBar
 @testable import AIGatewayService
 @testable import GatewayCore
 
@@ -54,6 +55,64 @@ final class UsageDisplayTests: XCTestCase {
     try await Task.sleep(for: .milliseconds(100))
     XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
     await controller.stop()
+  }
+
+  @MainActor
+  func testJapaneseCompositionIsNotSavedOrReplacedByPolling() async throws {
+    let model = UsageFormatModel()
+    var saved: [String] = []
+    model.persist = { saved.append($0) }
+    model.beginEditing()
+    model.receiveEditorText("にほん", hasMarkedText: true)
+    model.accept("ポーリングの値")
+    XCTAssertEqual(model.text, UsageDisplayFormat.defaultValue)
+    XCTAssertTrue(saved.isEmpty)
+    model.receiveEditorText("日本 {5h}", hasMarkedText: false)
+    while model.dirty { await Task.yield() }
+    model.accept("古い値")
+    XCTAssertEqual(model.text, "日本 {5h}")
+    XCTAssertEqual(saved, ["日本 {5h}"])
+    model.endEditing()
+    model.accept("外部で変更された値")
+    XCTAssertEqual(model.text, "外部で変更された値")
+  }
+
+  @MainActor
+  func testFormatAutosaveKeepsLatestEditAndResetUsesDefault() async throws {
+    let model = UsageFormatModel()
+    var saved: [String] = []
+    model.persist = { value in
+      saved.append(value)
+      try await Task.sleep(for: .milliseconds(30))
+    }
+    model.edit("最初 {5h}")
+    while saved.isEmpty { await Task.yield() }
+    model.edit("最後 {week}")
+    model.accept("古いサーバー値")
+    XCTAssertEqual(model.text, "最後 {week}")
+    while model.dirty { try await Task.sleep(for: .milliseconds(10)) }
+    XCTAssertEqual(saved.last, "最後 {week}")
+    model.edit(UsageDisplayFormat.defaultValue)
+    while model.dirty { try await Task.sleep(for: .milliseconds(10)) }
+    XCTAssertEqual(saved.last, UsageDisplayFormat.defaultValue)
+  }
+
+  func testFormatIsSavedIndependentlyAndRendersParameters() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = try GatewaySettingsStore(url: directory.appendingPathComponent("settings.json"))
+    let initial = try await store.usageDisplayFormat()
+    XCTAssertEqual(initial, UsageDisplayFormat.defaultValue)
+    try await store.saveUsageDisplayFormat("{week} | {5h}{warning}")
+    try await store.saveUsageDisplay(.init())
+    var snapshot = UsageDisplaySnapshot(settings: .init(), connected: true, failed: true)
+    snapshot.format = try await store.usageDisplayFormat()
+    snapshot.fiveHourRemaining = 42
+    XCTAssertEqual(snapshot.title, "— | 42% ⚠︎")
+    snapshot.format = "\n"
+    XCTAssertEqual(snapshot.title, "使用量")
+    snapshot.format = "{unknown}"
+    XCTAssertEqual(snapshot.title, "{unknown}")
   }
 
   func testWindowSelectionAndMissingValues() {

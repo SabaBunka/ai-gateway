@@ -12,6 +12,9 @@ struct ManagementDispatcher: Sendable {
 
   func perform(_ method: String, params: JSONValue) async throws -> JSONValue {
     switch method {
+    case "usageDisplay.format.save":
+      guard let format = params["format"].string else { throw GatewayError.invalidParams }
+      try await backend.saveUsageDisplayFormat(format)
     case "usageDisplay.settings": return try .encode(await backend.usageDisplaySettings())
     case "usageDisplay.save":
       let value: UsageDisplaySettings = try params.decode()
@@ -24,6 +27,7 @@ struct ManagementDispatcher: Sendable {
     case "usageDisplay.snapshot":
       guard let usageDisplay else { throw GatewayError.disconnected }
       var snapshot = try await usageDisplay.snapshot()
+      snapshot.format = try await backend.usageDisplayFormat()
       snapshot.loginItemState = await MenuBarLoginItem.state
       return try .encode(snapshot)
     case "health": return .object(["protocolVersion": .number(Double(GatewayConstants.version))])

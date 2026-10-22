@@ -3,6 +3,7 @@ import GatewayConfiguration
 import GatewayProtocol
 
 public struct UsageDisplaySnapshot: Codable, Sendable {
+  public var format = UsageDisplayFormat.defaultValue
   public var loginItemState: MenuBarLoginItemState = .off
   public var settings: UsageDisplaySettings
   public var connected: Bool
@@ -33,6 +34,11 @@ public struct UsageDisplaySnapshot: Codable, Sendable {
   public var title: String {
     let five = fiveHourRemaining.map { "\($0)%" } ?? "—"
     let week = weeklyRemaining.map { "\($0)%" } ?? "—"
-    return "5h 残\(five) / 週 残\(week)\(failed ? " ⚠︎" : "")"
+    let rendered = format.replacingOccurrences(of: "{5h}", with: five)
+      .replacingOccurrences(of: "{week}", with: week)
+      .replacingOccurrences(of: "{warning}", with: failed ? " ⚠︎" : "")
+      .replacingOccurrences(of: "\n", with: " ")
+      .replacingOccurrences(of: "\r", with: " ")
+    return rendered.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "使用量" : rendered
   }
 }

@@ -65,6 +65,12 @@ public final class LiveBackend: GatewayBackend, Sendable {
     try await settings.saveUsageDisplay(value)
   }
   public func readRateLimits() async throws -> JSONValue { try await codex.readRateLimits() }
+  public func usageDisplayFormat() async throws -> String {
+    try await settings.usageDisplayFormat()
+  }
+  public func saveUsageDisplayFormat(_ format: String) async throws {
+    try await settings.saveUsageDisplayFormat(format)
+  }
   public func accountInfo() async -> JSONValue { await codex.accountInfo() }
 
   public func saveSettings(_ value: GatewaySettings) async throws {

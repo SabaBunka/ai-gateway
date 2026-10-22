@@ -5,3 +5,7 @@ public struct UsageDisplaySettings: Codable, Equatable, Sendable {
   public init() {}
   public var isValid: Bool { Self.intervals.contains(intervalMinutes) }
 }
+
+public enum UsageDisplayFormat {
+  public static let defaultValue = "5h 残{5h} / 週 残{week}{warning}"
+}

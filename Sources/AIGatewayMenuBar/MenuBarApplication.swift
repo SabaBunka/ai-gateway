@@ -9,6 +9,9 @@ final class MenuBarDelegate: NSObject, NSApplicationDelegate {
   private let client = ManagementClient(menuBar: true)
   private var item: NSStatusItem?
   private var settings = UsageDisplaySettings()
+  private let formatModel = UsageFormatModel()
+  private var formatWindow: NSWindow?
+  private var latestSnapshot: UsageDisplaySnapshot?
   private var polling: Task<Void, Never>?
   private var saving = false
   private var loginItemState: MenuBarLoginItemState = .off
@@ -23,14 +26,28 @@ final class MenuBarDelegate: NSObject, NSApplicationDelegate {
     terminationSignal = source
     NSWorkspace.shared.notificationCenter.addObserver(
       self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
+    formatModel.persist = { [client] text in
+      _ = try await client.perform(
+        "usageDisplay.format.save", params: .object(["format": .string(text)]))
+    }
+    formatModel.preview = { [weak self] text in
+      guard let self, var snapshot = self.latestSnapshot else { return }
+      snapshot.format = text
+      self.render(snapshot)
+    }
     polling = Task {
       while !Task.isCancelled {
         do {
-          let snapshot = try await client.usageDisplaySnapshot()
+          let revision = formatModel.revision
+          let editing = formatModel.dirty
+          var snapshot = try await client.usageDisplaySnapshot()
           guard snapshot.settings.enabled, snapshot.connected else {
             NSApplication.shared.terminate(nil)
             return
           }
+          if !editing && revision == formatModel.revision { formatModel.accept(snapshot.format) }
+          snapshot.format = formatModel.text
+          latestSnapshot = snapshot
           loginItemState = snapshot.loginItemState
           settings = snapshot.settings
           render(snapshot)
@@ -74,6 +91,10 @@ final class MenuBarDelegate: NSObject, NSApplicationDelegate {
     let interval = NSMenuItem(title: "更新間隔（分）", action: nil, keyEquivalent: "")
     interval.submenu = intervals
     menu.addItem(interval)
+    let format = NSMenuItem(
+      title: "表示書式を設定…", action: #selector(showFormatWindow), keyEquivalent: "")
+    format.target = self
+    menu.addItem(format)
     let login = NSMenuItem(
       title: loginItemState == .requiresApproval ? "ログイン時に起動（許可待ち）" : "ログイン時に起動",
       action: #selector(toggleLoginItem), keyEquivalent: "")
@@ -83,13 +104,18 @@ final class MenuBarDelegate: NSObject, NSApplicationDelegate {
     menu.addItem(login)
     let off = NSMenuItem(title: "表示をオフ", action: #selector(turnOff), keyEquivalent: "")
     off.target = self
-    off.isEnabled = !saving
+    off.isEnabled = !saving && !formatModel.dirty
     menu.addItem(off)
     menu.autoenablesItems = false
     intervals.autoenablesItems = false
     item.menu = menu
     item.button?.performClick(nil)
     item.menu = nil
+  }
+  @objc private func showFormatWindow() {
+    if formatWindow == nil { formatWindow = makeUsageFormatWindow(model: formatModel) }
+    NSApplication.shared.activate(ignoringOtherApps: true)
+    formatWindow?.makeKeyAndOrderFront(nil)
   }
   @objc private func changeInterval(_ sender: NSMenuItem) {
     var value = settings

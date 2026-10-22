@@ -49,7 +49,7 @@ final class ManagementListener: NSObject, NSXPCListenerDelegate, ManagementInter
           !menuBar
             || [
               "usageDisplay.snapshot", "usageDisplay.save", "usageDisplay.refresh",
-              "usageDisplay.loginItem.set",
+              "usageDisplay.loginItem.set", "usageDisplay.format.save",
             ].contains(
               method)
         else {
