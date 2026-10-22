@@ -9,6 +9,7 @@ let package = Package(
     .library(name: "GatewayProtocol", targets: ["GatewayProtocol"]),
     .executable(name: "AIGatewayService", targets: ["AIGatewayService"]),
     .executable(name: "AIGatewayConsole", targets: ["AIGatewayConsole"]),
+    .executable(name: "AIGatewayMenuBar", targets: ["AIGatewayMenuBar"]),
     .executable(name: "GatewayExample", targets: ["GatewayExample"]),
   ],
   dependencies: [.package(url: "https://github.com/apple/swift-nio.git", from: "2.85.0")],
@@ -32,6 +33,9 @@ let package = Package(
     .executableTarget(
       name: "AIGatewayConsole",
       dependencies: ["GatewayProtocol", "GatewayManagement", "GatewayConfiguration"]),
+    .executableTarget(
+      name: "AIGatewayMenuBar",
+      dependencies: ["GatewayManagement", "GatewayConfiguration", "GatewayProtocol"]),
     .executableTarget(name: "GatewayExample", dependencies: ["GatewayClient"]),
     .testTarget(
       name: "GatewayTests",

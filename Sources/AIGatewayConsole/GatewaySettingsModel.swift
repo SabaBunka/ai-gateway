@@ -16,8 +16,42 @@ final class GatewaySettingsModel: ObservableObject {
       settingsSaver.schedule(settings, immediately: visibilityChanged)
     }
   }
+  private var usageDisplayRevision = 0
+  @Published private(set) var usageDisplaySettings = UsageDisplaySettings()
+  @Published private(set) var usageDisplaySaving = false
+  @Published private(set) var usageDisplayError: String?
+  @Published private(set) var usageDisplayLoaded = false
+
+  func observeUsageDisplay() async {
+    while !Task.isCancelled {
+      if serviceReady, !usageDisplaySaving {
+        do {
+          let revision = usageDisplayRevision
+          let value = try await client.usageDisplaySettings()
+          if !usageDisplaySaving && revision == usageDisplayRevision {
+            usageDisplaySettings = value
+            usageDisplayLoaded = true
+          }
+        } catch { usageDisplayLoaded = false }
+      }
+      do { try await Task.sleep(for: .seconds(1)) } catch { return }
+    }
+  }
+  func saveUsageDisplay(_ value: UsageDisplaySettings) {
+    guard serviceReady, !usageDisplaySaving else { return }
+    usageDisplayRevision += 1
+    usageDisplaySaving = true
+    usageDisplayError = nil
+    Task {
+      defer { usageDisplaySaving = false }
+      do {
+        _ = try await perform("usageDisplay.save", params: .encode(value))
+        usageDisplaySettings = value
+      } catch { usageDisplayError = "使用量表示の設定を保存できませんでした。再試行してください。" }
+    }
+  }
   @Published private(set) var settingsSaveState = GatewaySettingsSaveState.idle
-  var hasUnsavedSettings: Bool { settingsSaver.hasUnsavedChanges }
+  var hasUnsavedSettings: Bool { settingsSaver.hasUnsavedChanges || usageDisplaySaving }
   @Published var modelSettingsProvider = "oauth"
   @Published var providers: [GatewayProvider] = []
   @Published var account = ""
@@ -211,7 +245,8 @@ final class GatewaySettingsModel: ObservableObject {
     settingsSaver.retry()
   }
   func flushSettings() async -> Bool {
-    await settingsSaver.flush()
+    while usageDisplaySaving { try? await Task.sleep(for: .milliseconds(50)) }
+    return await settingsSaver.flush() && usageDisplayError == nil
   }
   func login() {
     guard requireServiceConnection() else { return }

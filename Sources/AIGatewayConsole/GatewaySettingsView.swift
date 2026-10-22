@@ -113,6 +113,32 @@ struct GatewaySettingsView: View {
         }
       }
       if selected == "oauth" {
+        Section("メニューバーの使用量表示") {
+          Toggle(
+            "使用量の残りを表示",
+            isOn: Binding(
+              get: { model.usageDisplaySettings.enabled },
+              set: { enabled in
+                var value = model.usageDisplaySettings
+                value.enabled = enabled
+                model.saveUsageDisplay(value)
+              }))
+          Picker(
+            "更新間隔（分）",
+            selection: Binding(
+              get: { model.usageDisplaySettings.intervalMinutes },
+              set: { minutes in
+                var value = model.usageDisplaySettings
+                value.intervalMinutes = minutes
+                model.saveUsageDisplay(value)
+              })
+          ) {
+            ForEach(UsageDisplaySettings.intervals, id: \.self) { Text("\($0)").tag($0) }
+          }
+          Text("ChatGPT接続中にCodex利用枠の残量を表示します。Consoleを終了しても動作し、オフにすると表示アプリも終了します。")
+            .font(.caption).foregroundStyle(.secondary)
+          if let error = model.usageDisplayError { Text(error).foregroundStyle(.red) }
+        }.disabled(!model.serviceReady || !model.usageDisplayLoaded || model.usageDisplaySaving)
         Section("Codex CLI実行ファイル") {
           VStack(alignment: .leading, spacing: 8) {
             HStack {
@@ -176,6 +202,7 @@ struct GatewaySettingsView: View {
     .textFieldStyle(.roundedBorder)
     .frame(minWidth: 650, minHeight: 700)
     .onAppear { model.reload() }
+    .task { await model.observeUsageDisplay() }
     .onChange(of: selected) { _, _ in apiKey = "" }
   }
   @ViewBuilder

@@ -6,6 +6,7 @@ import GatewayTransport
 public actor GatewaySettingsStore {
   private let url: URL
   private var value: GatewaySettings
+  private var display: UsageDisplaySettings?
   public init(url: URL = GatewayPaths.support.appendingPathComponent("settings.json")) throws {
     self.url = url
     if FileManager.default.fileExists(atPath: url.path) {
@@ -13,6 +14,30 @@ public actor GatewaySettingsStore {
     } else {
       self.value = GatewaySettings()
     }
+  }
+  public func usageDisplaySettings() throws -> UsageDisplaySettings {
+    if let display { return display }
+    let path = url.deletingLastPathComponent().appendingPathComponent("usage-display.json")
+    guard FileManager.default.fileExists(atPath: path.path) else {
+      let initial = UsageDisplaySettings()
+      display = initial
+      return initial
+    }
+    let settings = try JSONDecoder().decode(UsageDisplaySettings.self, from: Data(contentsOf: path))
+    guard settings.isValid else { throw GatewayError.invalidParams }
+    display = settings
+    return settings
+  }
+  public func saveUsageDisplay(_ settings: UsageDisplaySettings) throws {
+    guard settings.isValid else { throw GatewayError.invalidParams }
+    let directory = url.deletingLastPathComponent()
+    try FileManager.default.createDirectory(
+      at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    try GatewayPaths.validateDirectory(directory.path, create: false)
+    let path = directory.appendingPathComponent("usage-display.json")
+    try JSONEncoder().encode(settings).write(to: path, options: .atomic)
+    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path.path)
+    display = settings
   }
   public func snapshot() -> GatewaySettings { value }
   public func save(_ settings: GatewaySettings) throws {

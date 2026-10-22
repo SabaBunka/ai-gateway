@@ -1,15 +1,31 @@
 import Foundation
 import GatewayConfiguration
 import GatewayCore
+import GatewayManagement
 import GatewayProtocol
 
 /// 管理XPCの要求をCoreの操作へ変換します。外部ソケットからは利用しません。
 struct ManagementDispatcher: Sendable {
   let backend: LiveBackend
   let discovery: ProviderDiscovery
+  var usageDisplay: UsageDisplayController? = nil
 
   func perform(_ method: String, params: JSONValue) async throws -> JSONValue {
     switch method {
+    case "usageDisplay.settings": return try .encode(await backend.usageDisplaySettings())
+    case "usageDisplay.save":
+      let value: UsageDisplaySettings = try params.decode()
+      try await backend.saveUsageDisplay(value)
+    case "usageDisplay.refresh":
+      await usageDisplay?.refreshAfterWake()
+    case "usageDisplay.loginItem.set":
+      guard let enabled = params["enabled"].bool else { throw GatewayError.invalidParams }
+      return try .encode(await MenuBarLoginItem.setEnabled(enabled))
+    case "usageDisplay.snapshot":
+      guard let usageDisplay else { throw GatewayError.disconnected }
+      var snapshot = try await usageDisplay.snapshot()
+      snapshot.loginItemState = await MenuBarLoginItem.state
+      return try .encode(snapshot)
     case "health": return .object(["protocolVersion": .number(Double(GatewayConstants.version))])
     case "status":
       let configuration = await backend.settingsSnapshot()

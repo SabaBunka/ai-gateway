@@ -1,4 +1,5 @@
 import Foundation
+import GatewayConfiguration
 import GatewayProtocol
 
 public actor ManagementClient {
@@ -9,7 +10,23 @@ public actor ManagementClient {
   private var connection: NSXPCConnection?
   private var epoch = UUID()
   private var pending: [UUID: Pending] = [:]
-  public init() {}
+  private let machServiceName: String
+  public init(menuBar: Bool = false) {
+    machServiceName =
+      menuBar
+      ? GatewayManagementConstants.menuBarMachServiceName
+      : GatewayManagementConstants.machServiceName
+  }
+  public func setMenuBarLoginItem(enabled: Bool) async throws -> MenuBarLoginItemState {
+    try await perform("usageDisplay.loginItem.set", params: .object(["enabled": .bool(enabled)]))
+      .decode()
+  }
+  public func usageDisplaySnapshot() async throws -> UsageDisplaySnapshot {
+    try await perform("usageDisplay.snapshot").decode()
+  }
+  public func usageDisplaySettings() async throws -> UsageDisplaySettings {
+    try await perform("usageDisplay.settings").decode()
+  }
   public func perform(_ method: String, params: JSONValue = .object([:])) async throws -> JSONValue
   {
     let connection = try connected()
@@ -39,11 +56,11 @@ public actor ManagementClient {
   }
   private func connected() throws -> NSXPCConnection {
     if let connection { return connection }
-    let app = try GatewayCodeIdentity.applicationURL()
+    let app = try GatewayCodeIdentity.serviceApplicationURL()
     let requirement = try GatewayCodeIdentity.requirement(
       for: app.appendingPathComponent(
         "Contents/MacOS/\(GatewayManagementConstants.serviceExecutable)"))
-    let connection = NSXPCConnection(machServiceName: GatewayManagementConstants.machServiceName)
+    let connection = NSXPCConnection(machServiceName: machServiceName)
     connection.remoteObjectInterface = NSXPCInterface(with: ManagementInterface.self)
     connection.setCodeSigningRequirement(requirement)
     let token = epoch

@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import GatewayCore
+import GatewayManagement
 import GatewayProtocol
 import GatewayTransport
 
@@ -8,10 +9,25 @@ do {
   let settings = try GatewaySettingsStore()
   let backend = LiveBackend(settings: settings)
   let providerDiscovery = ProviderDiscovery()
+  let helperURL =
+    CommandLine.arguments.contains("--foreground")
+    ? nil
+    : try GatewayCodeIdentity.applicationURL().appendingPathComponent(
+      GatewayManagementConstants.menuBarRelativePath)
+  let usageDisplay = UsageDisplayController(backend: backend, executable: helperURL)
   let management: ManagementListener? =
     CommandLine.arguments.contains("--foreground")
-    ? nil : try ManagementListener(backend: backend, discovery: providerDiscovery)
+    ? nil
+    : try ManagementListener(
+      backend: backend, discovery: providerDiscovery, usageDisplay: usageDisplay)
+  let menuBarManagement =
+    helperURL == nil
+    ? nil
+    : try ManagementListener(
+      backend: backend, discovery: providerDiscovery, usageDisplay: usageDisplay, menuBar: true)
+  menuBarManagement?.start()
   management?.start()
+  let usageTask = Task { await usageDisplay.run() }
   let server = GatewayServer(backend: backend)
   #if DEBUG
     let skipDiscovery = CommandLine.arguments.contains("--no-discovery")
@@ -29,6 +45,9 @@ do {
     return source
   }
   do { try await operation.value } catch is CancellationError {}
+  usageTask.cancel()
+  await usageTask.value
+  menuBarManagement?.stop()
   discovery.cancel()
   await backend.stop()
   management?.stop()

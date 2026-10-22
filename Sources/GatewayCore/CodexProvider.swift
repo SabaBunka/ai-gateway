@@ -41,6 +41,20 @@ public actor CodexProvider {
       defaultReasoningEffort: preference.reasoningEffort.nilIfEmpty, supportsOutputLimit: false,
       supportsWebSearch: true)
   }
+  public func readRateLimits() async throws -> JSONValue {
+    let token = revision
+    await configure()
+    let current = try await rpc.request(
+      "account/read", params: .object(["refreshToken": .bool(false)]))["account"]
+    guard token == revision else { throw GatewayError.cancelled }
+    account = current["type"].string == "chatgpt" ? current : .null
+    guard account != .null else {
+      throw GatewayError("authentication_required", "ChatGPTへ接続してください。")
+    }
+    let result = try await rpc.request("account/rateLimits/read", params: .object([:]))
+    guard token == revision else { throw GatewayError.cancelled }
+    return result
+  }
   public func accountInfo() -> JSONValue { account }
   public func refresh() async throws {
     if let loading { return try await loading.value }

@@ -58,6 +58,13 @@ public final class LiveBackend: GatewayBackend, Sendable {
   public func stop() async { await rpc.stop() }
 
   public func settingsSnapshot() async -> GatewaySettings { await settings.snapshot() }
+  public func usageDisplaySettings() async throws -> UsageDisplaySettings {
+    try await settings.usageDisplaySettings()
+  }
+  public func saveUsageDisplay(_ value: UsageDisplaySettings) async throws {
+    try await settings.saveUsageDisplay(value)
+  }
+  public func readRateLimits() async throws -> JSONValue { try await codex.readRateLimits() }
   public func accountInfo() async -> JSONValue { await codex.accountInfo() }
 
   public func saveSettings(_ value: GatewaySettings) async throws {

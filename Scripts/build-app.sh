@@ -29,6 +29,22 @@ trap 'exit 1' HUP INT TERM
 app="$staging/AI Gateway Console.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Library/LaunchAgents"
 cp "$bin_path/AIGatewayConsole" "$app/Contents/MacOS/AIGatewayConsole"
+helper="$app/Contents/Library/LoginItems/AIGatewayMenuBar.app"
+mkdir -p "$helper/Contents/MacOS"
+cp "$bin_path/AIGatewayMenuBar" "$helper/Contents/MacOS/AIGatewayMenuBar"
+cat > "$helper/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>AIGatewayMenuBar</string>
+<key>CFBundleIdentifier</key><string>com.ai-gateway.menubar</string>
+<key>CFBundleName</key><string>AI Gateway Usage</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>LSMinimumSystemVersion</key><string>15.0</string>
+<key>LSUIElement</key><true/>
+</dict></plist>
+PLIST
 cp "$bin_path/AIGatewayService" "$app/Contents/MacOS/AIGatewayService"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -53,13 +69,14 @@ cat > "$app/Contents/Library/LaunchAgents/com.ai-gateway.console.agent.plist" <<
 <plist version="1.0"><dict>
 <key>Label</key><string>com.ai-gateway.console.agent</string>
 <key>BundleProgram</key><string>Contents/MacOS/AIGatewayService</string>
-<key>MachServices</key><dict><key>com.ai-gateway.management</key><true/></dict>
+<key>MachServices</key><dict><key>com.ai-gateway.management</key><true/><key>com.ai-gateway.menubar</key><true/></dict>
 <key>RunAtLoad</key><true/>
 <key>KeepAlive</key><true/>
 <key>ProcessType</key><string>Interactive</string>
 <key>ThrottleInterval</key><integer>5</integer>
 </dict></plist>
 PLIST
+codesign --force --sign "$identity" "$helper"
 codesign --force --sign "$identity" --identifier com.ai-gateway.service "$app/Contents/MacOS/AIGatewayService"
 # 実行ファイルが変わったら登録plistも変え、SMAppServiceの起動制約を更新します。
 service_cdhash=$(codesign -d --verbose=4 "$app/Contents/MacOS/AIGatewayService" 2>&1 | sed -n 's/^CDHash=//p')
