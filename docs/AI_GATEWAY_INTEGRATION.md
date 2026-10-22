@@ -10,7 +10,7 @@ AI Gatewayに接続する外部クライアントのコーディングエージ�
 - 接続前に、親ディレクトリが0700、socketが0600、両方の所有者が自分のUID、symlinkでないことを確認する。接続後もpeer UIDを照合する。
 - 別socketパスは開発・テスト用。別パスでも同じ検証を行う。
 - クライアントには上記パスへのアクセスとUnix domain socket接続が必要。App Sandboxを有効にする場合は、これらの操作が許可されることを確認する。
-- Providerの認証情報はクライアントへ渡さない。認証・共有設定の変更はAI Gateway Consoleで行う。クライアントにProvider SDKや管理XPC、Codexプロセス、管理用の`GatewayConfiguration`を組み込む必要はない。
+- Providerの認証情報はクライアントへ渡さない。認証・共有設定の変更はAI Gateway Consoleで行う。クライアントにProvider SDKや認証処理を組み込む必要はない。
 
 接続できない場合はAI Gateway Consoleへ案内する。アプリはbundle identifier `com.ai-gateway.console`で検索し、インストール先を固定しない。Swiftでは`NSWorkspace.shared.urlForApplication(withBundleIdentifier:)`と`openApplication`を使う。Consoleの起動だけではサービスは有効化されないため、利用者へ「サービスを有効にする」操作を案内する。Console終了後もサービスは動き続ける。クライアントからサービス登録や認証操作を行わない。利用者向けの導入手順は[README](../README.md#導入)を参照する。
 
@@ -54,7 +54,7 @@ AI Gatewayに接続する外部クライアントのコーディングエージ�
 | `gemini` | Google Gemini API | 対応。省略時16384 |
 | `oauth` | ChatGPTサブスク | 非対応。`maxOutputTokens`を省略する |
 
-`models`には、取得済みモデルのうちConsoleの「使用可能モデル一覧」でチェックがオンのものだけを返す。初期状態はすべてオンで、新しく取得したモデルもオンになる。設定変更は次の`providers.list`・生成要求から適用されるため、一覧を再取得できるUIを用意する。全解除時や起動直後・更新中には空配列になることがある。空の場合はモデルを自由入力させず、必要に応じてConsoleで接続・公開設定を確認するよう案内する。一覧取得はキーチェーンの操作を待たず、確認済みの状態を返す。起動直後や認証確認中の`configured: false`だけでAPIキー未設定と断定せず、Consoleで確認し、一覧を再取得する。あるProviderの認証待ち・拒否は他のProviderの一覧取得を妨げない。API Providerの`configured`はAPIキーが設定済みと確認できた状態、`connected`はモデル取得または生成を検証済みの状態。OAuthでは両方ともChatGPTアカウントを認証済みの状態を示し、モデル取得完了を意味しない。これらは`enabled`とは独立し、次回生成の成功保証ではない。
+`models`には、取得済みモデルのうちConsoleの「使用可能モデル一覧」でチェックがオンのものだけを返す。設定変更は次の`providers.list`・生成要求から適用されるため、一覧を再取得できるUIを用意する。全解除時や起動直後・更新中には空配列になることがある。空の場合はモデルを自由入力させず、必要に応じてConsoleで接続・公開設定を確認するよう案内する。認証状態は確認済みの状態を返す。起動直後や認証確認中の`configured: false`だけでAPIキー未設定と断定せず、Consoleで確認し、一覧を再取得する。API Providerの`configured`はAPIキーが設定済みと確認できた状態、`connected`はモデル取得または生成を検証済みの状態。OAuthでは両方ともChatGPTアカウントを認証済みの状態を示し、モデル取得完了を意味しない。これらは`enabled`とは独立し、次回生成の成功保証ではない。
 
 `model`・`reasoningEffort`は省略または空白を除いて空文字なら共有既定値を使う。明示指定は要求ごとの上書きで、共有設定へ保存しない。共有既定モデルが未指定または公開対象外なら、公開一覧内の`isDefault`がtrueのモデル（なければ先頭）を使う。`defaultModel`もこの選択規則による公開中のモデルだけを返し、公開モデルがなければ省略する。選択できなければ`model_unavailable`。
 
@@ -90,7 +90,7 @@ AI Gatewayに接続する外部クライアントのコーディングエージ�
 
 ### Web検索と出典
 
-`webSearch: true`は検索を許可し、実行するかはAIが判断する。OpenAI APIではResponsesの`web_search`、Gemini APIでは`google_search`、ChatGPTサブスクではCodexのlive検索を使う。検索料金・利用権限・モデル対応は上流に従う。既知の非対応モデルと、OpenAIの`gpt-5`＋`minimal`推論は`unsupported_option`で拒否する。未確認モデルは上流で判定する。クライアントで検索を自動的に有効化したり、失敗時に別Providerへ切り替えたりしない。
+`webSearch: true`は検索を許可し、実行するかはAIが判断する。検索料金・利用権限・モデル対応は上流に従う。既知の非対応モデルと、OpenAIの`gpt-5`＋`minimal`推論は`unsupported_option`で拒否する。未確認モデルは上流で判定する。クライアントで検索を自動的に有効化したり、失敗時に別Providerへ切り替えたりしない。
 
 実際に検索した場合だけ、確定応答の`webSearch`に次を返す。検索しなかった場合は省略する。
 
@@ -107,7 +107,7 @@ Geminiの検索候補は、返されたHTML/CSSをWebView等で表示する。�
 
 検索状況の通知には本文・URL・検索語を含めない。Providerが進行状況を通知しない場合は`web_search.started`が届かないことがある。Geminiはメタデータを受け取った時点で`web_search.completed`だけを通知する。複数回の検索では通知が繰り返される。確定値は最終応答を使い、停止・失敗時の出典や検索状態を保存しない。
 
-Codex app-serverは本文の構造化引用を返さないため、`citations`は空配列。構造化検索結果のURL・タイトルと、ページを開いた操作のURLを`sources`へ返し、本文のMarkdownリンクも表示する。CLIが検索結果のURLを返さない場合は出典一覧が空になる。本文からURLを抽出して出典とみなさない。
+ChatGPTサブスクでは`citations`は空配列で、`sources`も空になることがある。本文のMarkdownリンクも表示する。本文からURLを抽出して出典とみなさない。
 
 接続例は`--web-search`で検索を許可できる（Swift: `swift run GatewayExample --web-search openai "今日のニュース"`、Rust: `cargo run --locked --manifest-path Examples/Rust/Cargo.toml -- --web-search openai "今日のニュース"`）。サンプルはCLIのため、Geminiの検索候補HTMLを表示するGUIは含まない。GUIへ組み込む場合は必ず上記の表示を追加する。
 
@@ -157,4 +157,4 @@ await client.disconnect()
 
 Rust／TauriではTokioの`UnixStream`を使い、上記の受信配送をreader taskと要求ID→応答sender／イベントchannelのmapで実装する。同梱の[Examples/Rust](../Examples/Rust/src/main.rs)は単一要求の接続例で、並行配送・キャンセル・再接続は実装していない。Swiftの接続例は[GatewayExample](../Sources/GatewayExample/main.swift)、実行手順は[READMEのクライアント](../README.md#クライアント)を参照する。
 
-外部クライアントでは、最低限、同一接続・別クライアントの並行生成、片方だけcancel、期限切れ、切断後の再接続と旧会話ID拒否、分割UTF-8・改行・フレーム上限、失敗した途中結果を履歴へ保存しないことを検証する。Gateway側のfixture・実IPCの検証手順は[READMEの検証](../README.md#検証)を参照する。
+外部クライアントでは、最低限、同一接続・別クライアントの並行生成、片方だけcancel、期限切れ、切断後の再接続と旧会話ID拒否、分割UTF-8・改行・フレーム上限、失敗した途中結果を履歴へ保存しないことを検証する。
