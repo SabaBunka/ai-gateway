@@ -69,14 +69,25 @@ struct GatewaySettingsView: View {
             symbol: connectionConfirmed
               ? "checkmark.circle.fill" : "exclamationmark.circle.fill",
             color: connectionConfirmed ? .green : .orange,
-            isLoading: model.providerDiscoveryInProgress || model.busy.contains(selected))
+            isLoading: credentialChecking
+              || (selected == "oauth" && model.providerDiscoveryInProgress)
+              || model.busy.contains(selected))
           GatewayStatusCard(
             title: selected == "oauth" ? "ChatGPTログイン" : "APIキー", value: authenticationLabel,
             symbol: authenticationConfirmed
               ? "person.crop.circle.badge.checkmark" : "person.crop.circle.badge.questionmark",
             color: authenticationConfirmed ? .green : .orange,
-            isLoading: model.busy.contains(selected)
+            isLoading: credentialChecking || model.busy.contains(selected)
               || (selected == "oauth" && model.busy.contains("oauth.cancel")))
+        }
+        if credentialChecking {
+          Text("認証情報を確認中です。キーチェーンの確認画面が表示されている場合は操作してください。")
+            .font(.caption).foregroundStyle(.secondary)
+        }
+        if let error = model.credentialStatuses[selected]["error"].string {
+          Text(error).foregroundStyle(.red)
+          Button("認証を再試行") { model.refresh(selected) }
+            .disabled(!model.serviceReady || model.busy.contains(selected))
         }
         if selected == "oauth" {
           if !model.account.isEmpty {
@@ -229,12 +240,15 @@ struct GatewaySettingsView: View {
       Button("保存を再試行") { model.retrySettingsSave() }
     }
   }
+  private var credentialChecking: Bool {
+    model.serviceReady && model.credentialStatuses[selected]["state"].string == "checking"
+  }
   private var connectionLabel: String {
     guard model.serviceReady else { return "サービス未接続" }
     if provider?.enabled == false { return "無効" }
-    if model.busy.contains(selected) { return "確認・処理中" }
+    if credentialChecking || model.busy.contains(selected) { return "確認・処理中" }
     if provider?.connected == true { return "接続確認済み" }
-    return model.providerDiscoveryInProgress ? "接続確認中" : "未確認"
+    return selected == "oauth" && model.providerDiscoveryInProgress ? "接続確認中" : "未確認"
   }
   private var connectionConfirmed: Bool {
     model.serviceReady && provider?.connected == true && provider?.enabled == true
@@ -251,7 +265,12 @@ struct GatewaySettingsView: View {
       if model.busy.contains("oauth") { return "認証処理中" }
       return provider?.configured == true ? "ログイン済み" : "未ログイン"
     }
-    return provider?.configured == true ? "保存済み" : "未設定"
+    switch model.credentialStatuses[selected]["state"].string {
+    case "checking": return "認証情報を確認中"
+    case "failed": return "認証情報の確認失敗"
+    case "ready": return provider?.configured == true ? "保存済み" : "未設定"
+    default: return "状態未確認"
+    }
   }
   private var codexPathLabel: String {
     guard model.serviceReady else { return "サービスへの接続後に確認できます" }

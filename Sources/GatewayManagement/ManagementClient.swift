@@ -94,9 +94,8 @@ public actor ManagementClient {
     finish(
       id,
       error: GatewayError(
-        "management_timeout", "Gatewayサービスから応答がありません。「サービスを停止・解除」してから、再度有効にしてください。"))
-    // 応答のない接続を再利用せず、次の操作では新しい接続を張ります。
-    invalidated(epoch)
+        "management_timeout", "操作の応答待ちが時間切れになりました。「状態を更新」で現在の状態を確認してください。"))
+    // 要求の時間切れは他の要求や接続へ伝播させません。
   }
   private func invalidated(_ token: UUID) {
     guard token == epoch else { return }

@@ -55,6 +55,24 @@ public final class ProviderCredentials: @unchecked Sendable {
   private let storage: any CredentialStorage
   private let queue: DispatchQueue
   private var cached: String?
+  private let stateLock = NSLock()
+  private var state = "unchecked"
+  private var configured = false
+  private var failureMessage: String?
+
+  public func snapshot() -> (state: String, configured: Bool, error: String?) {
+    stateLock.lock()
+    defer { stateLock.unlock() }
+    return (state, configured, failureMessage)
+  }
+
+  private func update(_ state: String, value: String? = nil, error: Error? = nil) {
+    stateLock.lock()
+    defer { stateLock.unlock() }
+    self.state = state
+    if let value { configured = !value.isEmpty }
+    failureMessage = error.map { GatewayError.sanitized($0).message }
+  }
   public init(provider: String, storage: any CredentialStorage) {
     self.provider = provider
     self.storage = storage
@@ -63,11 +81,16 @@ public final class ProviderCredentials: @unchecked Sendable {
   func read() async throws -> String {
     try await withCheckedThrowingContinuation { continuation in
       queue.async {
+        self.update("checking")
         do {
           let value = try self.cached ?? self.storage.read(provider: self.provider)
           self.cached = value
+          self.update("ready", value: value)
           continuation.resume(returning: value)
-        } catch { continuation.resume(throwing: error) }
+        } catch {
+          self.update("failed", error: error)
+          continuation.resume(throwing: error)
+        }
       }
     }
   }
@@ -75,11 +98,16 @@ public final class ProviderCredentials: @unchecked Sendable {
     let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
     try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
       queue.async {
+        self.update("checking")
         do {
           try self.storage.save(provider: self.provider, value: value)
           self.cached = value
+          self.update("ready", value: value)
           continuation.resume()
-        } catch { continuation.resume(throwing: error) }
+        } catch {
+          self.update("failed", error: error)
+          continuation.resume(throwing: error)
+        }
       }
     }
   }

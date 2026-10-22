@@ -26,10 +26,20 @@ public actor APIProvider {
     let selection = ProviderModelSelection(models: models, preference: preference)
     return GatewayProvider(
       id: kind.rawValue, name: kind == .openai ? "OpenAI API" : "Google Gemini API",
-      configured: !(try await credentials.read()).isEmpty, connected: verified,
+      configured: credentials.snapshot().configured, connected: verified,
       enabled: preference.enabled, models: includeAllModels ? models : selection.models,
       defaultModel: selection.defaultModel,
       defaultReasoningEffort: preference.reasoningEffort.nilIfEmpty, supportsWebSearch: true)
+  }
+  public func credentialStatus() -> JSONValue {
+    let value = credentials.snapshot()
+    return .object([
+      "state": .string(value.state),
+      "error": value.error.map(JSONValue.string) ?? .null,
+    ])
+  }
+  public func discover() async {
+    if (try? await credentials.read().isEmpty) == false { _ = try? await refresh() }
   }
   public func saveKey(_ value: String) async throws {
     revision += 1

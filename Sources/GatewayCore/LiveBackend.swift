@@ -19,17 +19,15 @@ public final class LiveBackend: GatewayBackend, Sendable {
   public func discover() async {
     await withTaskGroup(of: Void.self) { group in
       group.addTask { try? await self.codex.refresh() }
-      group.addTask {
-        if (try? await self.openai.summary().configured) == true {
-          _ = try? await self.openai.refresh()
-        }
-      }
-      group.addTask {
-        if (try? await self.gemini.summary().configured) == true {
-          _ = try? await self.gemini.refresh()
-        }
-      }
+      group.addTask { await self.openai.discover() }
+      group.addTask { await self.gemini.discover() }
     }
+  }
+  public func credentialStatuses() async -> JSONValue {
+    .object([
+      "openai": await openai.credentialStatus(),
+      "gemini": await gemini.credentialStatus(),
+    ])
   }
   public func providers() async throws -> [GatewayProvider] {
     try await providerSummaries(includeAllModels: false)

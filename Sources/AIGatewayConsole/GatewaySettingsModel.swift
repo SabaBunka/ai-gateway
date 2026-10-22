@@ -55,6 +55,7 @@ final class GatewaySettingsModel: ObservableObject {
   @Published var modelSettingsProvider = "oauth"
   @Published var providers: [GatewayProvider] = []
   @Published var account = ""
+  @Published private(set) var credentialStatuses: JSONValue = .object([:])
   @Published var message: String?
   @Published private(set) var messageIsError = false
   @Published private(set) var codexConfiguredPath = ""
@@ -180,6 +181,7 @@ final class GatewaySettingsModel: ObservableObject {
   private func applyStatus(_ value: JSONValue, updateSettings: Bool) throws {
     let discoveringProviders: Bool = try value["providerDiscoveryInProgress"].decode()
     providers = try value["providers"].decode()
+    credentialStatuses = value["credentialStatuses"]
     if updateSettings && !settingsSaver.hasUnsavedChanges {
       let configuration: GatewaySettings = try value["settings"].decode()
       if settingsSaver.acceptRemote(configuration) {
@@ -195,7 +197,10 @@ final class GatewaySettingsModel: ObservableObject {
     let account = value["account"]
     self.account = [account["email"].string, account["planType"].string].compactMap { $0 }.joined(
       separator: " ・ ")
-    updateProviderDiscovery(discoveringProviders)
+    let checkingCredentials = ["openai", "gemini"].contains {
+      credentialStatuses[$0]["state"].string == "checking"
+    }
+    updateProviderDiscovery(discoveringProviders || checkingCredentials)
   }
   private func updateProviderDiscovery(_ inProgress: Bool) {
     providerDiscoveryTask?.cancel()
@@ -322,7 +327,7 @@ final class GatewaySettingsModel: ObservableObject {
         messageIsError = true
         let failure = GatewayError.sanitized(error)
         if key == "status"
-          || ["management_timeout", "disconnected", "signature_required"].contains(failure.kind)
+          || ["disconnected", "signature_required"].contains(failure.kind)
         {
           updateProviderDiscovery(false)
           serviceConnection = .failed
@@ -332,6 +337,7 @@ final class GatewaySettingsModel: ObservableObject {
           status()
         }
         message = failure.message
+        if key != "status", serviceReady { reload(showFeedback: false) }
       }
     }
   }

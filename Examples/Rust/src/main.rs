@@ -1,3 +1,5 @@
+// Provider一覧は認証操作を待たず確認済みの状態を返します。
+// 起動直後の configured=false は未設定とは限りません。Consoleで認証を確認し一覧を再取得してください。
 use serde_json::{json, Value};
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};

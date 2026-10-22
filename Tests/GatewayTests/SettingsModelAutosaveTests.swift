@@ -13,6 +13,7 @@ private final class SettingsManagementFixture {
   var methods: [String] = []
   var discoveringProviders = false
   var providers: [GatewayProvider] = []
+  var credentialStatuses: JSONValue = .object([:])
   var onStatus: (() -> Void)?
   func perform(_ method: String, params: JSONValue) throws -> JSONValue {
     methods.append(method)
@@ -26,6 +27,7 @@ private final class SettingsManagementFixture {
     return .object([
       "settings": try .encode(settings), "providers": try .encode(providers), "account": .null,
       "providerDiscoveryInProgress": .bool(discoveringProviders),
+      "credentialStatuses": credentialStatuses,
       "codexExecutable": .object([
         "configuredPath": .string(settings.codexPath), "resolvedPath": .string(settings.codexPath),
         "automatic": .bool(settings.codexPath.isEmpty),
@@ -42,6 +44,30 @@ final class SettingsModelAutosaveTests: XCTestCase {
       try await Task.sleep(for: .milliseconds(5))
     }
     XCTFail("状態取得が完了すること")
+  }
+
+  @MainActor
+  func test認証待ちから拒否へ変わってもサービス接続を維持する() async throws {
+    let fixture = SettingsManagementFixture()
+    fixture.credentialStatuses = .object(["gemini": .object(["state": .string("checking")])])
+    let model = GatewaySettingsModel(
+      perform: { try fixture.perform($0, params: $1) }, status: { .enabled })
+    model.reload()
+    try await waitForStatus(model)
+    XCTAssertTrue(model.serviceReady)
+    XCTAssertTrue(model.providerDiscoveryInProgress)
+    fixture.credentialStatuses = .object([
+      "gemini": .object([
+        "state": .string("failed"), "error": .string("認証が拒否されました。"),
+      ])
+    ])
+    for _ in 0..<100 {
+      if !model.providerDiscoveryInProgress { break }
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    XCTAssertTrue(model.serviceReady)
+    XCTAssertFalse(model.providerDiscoveryInProgress)
+    XCTAssertEqual(model.credentialStatuses["gemini"]["state"].string, "failed")
   }
 
   @MainActor

@@ -38,6 +38,7 @@ struct ManagementDispatcher: Sendable {
       return .object([
         "providerDiscoveryInProgress": .bool(discoveringProviders),
         "providers": try .encode(await backend.managementProviders()),
+        "credentialStatuses": await backend.credentialStatuses(),
         "settings": try .encode(configuration),
         "account": await backend.accountInfo(),
         "codexExecutable": .object([

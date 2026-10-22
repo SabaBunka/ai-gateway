@@ -94,7 +94,55 @@ private actor FixtureHTTP: ProviderHTTP {
   }
 }
 
+private final class WaitingCredentials: CredentialStorage, @unchecked Sendable {
+  let started = XCTestExpectation(description: "認証確認開始")
+  let release = DispatchSemaphore(value: 0)
+  func read(provider: String) throws -> String {
+    started.fulfill()
+    release.wait()
+    throw GatewayError("credentials_unavailable", "認証が拒否されました。")
+  }
+  func save(provider: String, value: String) throws {}
+}
+
 final class ProviderTests: XCTestCase {
+  func test認証待ちと拒否が状態取得を妨げず保存後に復旧する() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let settings = try GatewaySettingsStore(url: directory.appendingPathComponent("settings.json"))
+    let storage = WaitingCredentials()
+    let provider = APIProvider(
+      kind: .gemini, storage: storage, http: FixtureHTTP(kind: .gemini), settings: settings)
+    let initial = try await provider.summary()
+    XCTAssertFalse(initial.configured)
+    let discovery = Task { await provider.discover() }
+    await fulfillment(of: [storage.started], timeout: 2)
+    // 認証操作を保留したまま一覧を取得できることを確認します。
+    let summaryReady = expectation(description: "認証待ち中の一覧応答")
+    let summaryTask = Task {
+      let summary = try await provider.summary()
+      let status = await provider.credentialStatus()
+      XCTAssertFalse(summary.configured)
+      XCTAssertEqual(status["state"].string, "checking")
+      summaryReady.fulfill()
+    }
+    await fulfillment(of: [summaryReady], timeout: 2)
+    storage.release.signal()
+    try await summaryTask.value
+    await discovery.value
+    let failed = await provider.credentialStatus()
+    XCTAssertEqual(failed["state"].string, "failed")
+    _ = try await provider.summary()
+    try await provider.saveKey("replacement")
+    _ = try await provider.refresh()
+    let restored = try await provider.summary()
+    let status = await provider.credentialStatus()
+    XCTAssertTrue(restored.configured)
+    XCTAssertTrue(restored.connected)
+    XCTAssertEqual(status["state"].string, "ready")
+    XCTAssertNil(status["error"].string)
+  }
+
   func test公開モデルの絞り込みを保存し一覧と生成に適用する() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
