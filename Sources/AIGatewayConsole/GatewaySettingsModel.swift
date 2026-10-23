@@ -74,16 +74,19 @@ final class GatewaySettingsModel: ObservableObject {
   private var providerDiscoveryTask: Task<Void, Never>?
   private let performOverride: ((String, JSONValue) async throws -> JSONValue)?
   private let statusOverride: (() -> GatewayServiceRegistrationStatus)?
+  private let readinessOverride: (() async throws -> Void)?
   private var registrationStatus: GatewayServiceRegistrationStatus {
     statusOverride?() ?? service.status
   }
 
   init(
     perform: ((String, JSONValue) async throws -> JSONValue)? = nil,
-    status: (() -> GatewayServiceRegistrationStatus)? = nil
+    status: (() -> GatewayServiceRegistrationStatus)? = nil,
+    readiness: (() async throws -> Void)? = nil
   ) {
     self.performOverride = perform
     self.statusOverride = status
+    self.readinessOverride = readiness
   }
 
   private func perform(_ method: String, params: JSONValue = .object([:])) async throws -> JSONValue
@@ -105,6 +108,7 @@ final class GatewaySettingsModel: ObservableObject {
     serviceStatus = serviceConnection.description(registration: registrationStatus)
   }
   func register() {
+    guard !busy.contains("status") else { return }
     message = nil
     messageIsError = false
     do {
@@ -130,6 +134,7 @@ final class GatewaySettingsModel: ObservableObject {
     }
   }
   func unregister() {
+    guard !busy.contains("status") else { return }
     if hasUnsavedSettings {
       Task {
         if await flushSettings() { unregister() }
@@ -170,6 +175,14 @@ final class GatewaySettingsModel: ObservableObject {
     let revision = settingsRevision
     let savedAtStart = settingsSaver.savedSettings
     run("status", showFeedback: showFeedback) {
+      if self.serviceConnection != .connected {
+        if let readiness = self.readinessOverride {
+          try await readiness()
+        } else if self.performOverride == nil {
+          try await self.service.ensureReady { try await self.client.health() }
+        }
+      }
+      guard self.registrationStatus == .enabled else { return }
       let value = try await self.perform("status")
       guard self.registrationStatus == .enabled else { return }
       try self.applyStatus(
@@ -315,7 +328,11 @@ final class GatewaySettingsModel: ObservableObject {
       defer { busy.remove(key) }
       do {
         try await action()
-        if key == "status" && registrationStatus == .enabled {
+        if key == "status" {
+          guard registrationStatus == .enabled else {
+            reload(showFeedback: showFeedback)
+            return
+          }
           serviceConnection = .connected
           status()
         }

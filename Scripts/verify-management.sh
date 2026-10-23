@@ -63,6 +63,20 @@ func finish(_ result: Int32) -> Never {
 if let registration {
   do { try registration.register() } catch { exit(6) }
   guard registration.status == .enabled else { finish(6) }
+  // 登録状態を残して起動ジョブだけを外し、接続不能からの自動修復を検証します。
+  let unload = Process()
+  unload.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+  unload.arguments = ["bootout", "gui/\(getuid())/com.ai-gateway.console.agent"]
+  do { try unload.run() } catch { finish(8) }
+  unload.waitUntilExit()
+  guard unload.terminationStatus == 0, registration.status == .enabled else { finish(8) }
+  let console = Process()
+  console.executableURL = URL(fileURLWithPath: CommandLine.arguments[1])
+    .deletingLastPathComponent().appendingPathComponent("AIGatewayConsole")
+  console.arguments = ["--verify-service"]
+  do { try console.run() } catch { finish(8) }
+  console.waitUntilExit()
+  guard console.terminationStatus == 0 else { finish(8) }
 }
 var code: SecStaticCode?
 var requirement: SecRequirement?
@@ -80,7 +94,7 @@ connection.resume()
 let proxy = connection.remoteObjectProxyWithErrorHandler { _ in finish(3) } as! ProbeInterface
 proxy.perform("health", payload: Data("{}".utf8)) { data in
   guard let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-    let result = value["result"] as? [String: Any], result["protocolVersion"] as? Int == 1 else { finish(4) }
+    let result = value["result"] as? [String: Any], result["protocolVersion"] as? Int == 2 else { finish(4) }
   // 同じ署名の旧コピーを誤って起動しても疎通成功とは判定しません。
   var buffer = [CChar](repeating: 0, count: 4096)
   guard proc_pidpath(connection.processIdentifier, &buffer, UInt32(buffer.count)) > 0,
@@ -99,11 +113,11 @@ codesign --force --sign "$identity" --identifier com.ai-gateway.other "$temporar
 # 実際のSMAppServiceでも登録し、起動した実行ファイルの場所まで確認します。
 registered_app="$temporary/AI Gateway Console.app"
 ditto "$app" "$registered_app"
-cp "$temporary/Probe" "$registered_app/Contents/MacOS/AIGatewayConsole"
+cp "$temporary/Probe" "$registered_app/Contents/MacOS/RegistrationProbe"
 plutil -insert ProgramArguments -json '["Contents/MacOS/AIGatewayService","--no-discovery"]' \
   "$registered_app/Contents/Library/LaunchAgents/com.ai-gateway.console.agent.plist"
 codesign --force --sign "$identity" "$registered_app"
-if "$registered_app/Contents/MacOS/AIGatewayConsole" \
+if "$registered_app/Contents/MacOS/RegistrationProbe" \
   "$registered_app/Contents/MacOS/AIGatewayService" --register-agent; then
   :
 else
@@ -131,4 +145,4 @@ for probe in UntrustedProbe OtherAppProbe; do
   fi
 done
 set -e
-printf '%s\n' 'SMAppServiceの登録と起動先、管理XPCの疎通、異なる署名・別アプリ識別子の拒否を確認しました。'
+printf '%s\n' 'SMAppServiceの登録・起動先と接続不能時の修復、管理XPCの疎通、異なる署名・別アプリ識別子の拒否を確認しました。'

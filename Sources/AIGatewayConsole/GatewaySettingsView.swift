@@ -41,9 +41,12 @@ struct GatewaySettingsView: View {
           isLoading: model.busy.contains("status"))
         HStack {
           Button("サービスを有効にする") { model.register() }
+            .disabled(model.busy.contains("status"))
           Button("状態を更新") { model.reload() }
+            .disabled(model.busy.contains("status"))
           Button("システム設定") { GatewayServiceRegistration.openSystemSettings() }
           Button("サービスを停止・解除") { model.unregister() }
+            .disabled(model.busy.contains("status"))
         }
         if let message = model.message {
           Label(

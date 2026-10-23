@@ -1,3 +1,4 @@
+import GatewayProtocol
 import ServiceManagement
 
 public enum GatewayServiceRegistrationStatus: Sendable {
@@ -30,6 +31,49 @@ public final class GatewayServiceRegistration {
   }
 
   public func disable() throws { try service.unregister() }
+
+  public func ensureReady(health: () async throws -> Void) async throws {
+    try await Self.ensureReady(
+      status: { self.status }, health: health,
+      reregister: {
+        // 同期版では解除が完了する前に戻るため、完了を待って起動制約を登録し直します。
+        try await self.service.unregister()
+        try Task.checkCancellation()
+        _ = try self.enable()
+      })
+  }
+
+  static func ensureReady(
+    status: () -> GatewayServiceRegistrationStatus,
+    health: () async throws -> Void,
+    reregister: () async throws -> Void,
+    pause: () async throws -> Void = { try await Task.sleep(for: .milliseconds(500)) }
+  ) async throws {
+    for cycle in 0..<2 {
+      for attempt in 0..<3 {
+        try Task.checkCancellation()
+        guard status() == .enabled else { return }
+        do {
+          try await health()
+          return
+        } catch {
+          try Task.checkCancellation()
+          guard status() == .enabled else { return }
+          let failure = GatewayError.sanitized(error)
+          guard ["disconnected", "management_timeout"].contains(failure.kind) else { throw error }
+          if attempt < 2 {
+            try await pause()
+          } else if cycle == 1 {
+            throw error
+          }
+        }
+      }
+      // 登録済みでも古い起動制約で起動できない場合に限り、一度だけ登録を修復します。
+      try Task.checkCancellation()
+      guard status() == .enabled else { return }
+      try await reregister()
+    }
+  }
 
   public static func openSystemSettings() {
     SMAppService.openSystemSettingsLoginItems()

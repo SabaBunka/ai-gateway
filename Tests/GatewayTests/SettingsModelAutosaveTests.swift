@@ -38,6 +38,72 @@ private final class SettingsManagementFixture {
 
 final class SettingsModelAutosaveTests: XCTestCase {
   @MainActor
+  func testサービスの起動確認が終わるまで接続確認中を維持する() async throws {
+    let fixture = SettingsManagementFixture()
+    var completeReadiness: CheckedContinuation<Void, Error>?
+    let model = GatewaySettingsModel(
+      perform: { try fixture.perform($0, params: $1) }, status: { .enabled },
+      readiness: {
+        try await withCheckedThrowingContinuation { completeReadiness = $0 }
+      })
+    model.reload()
+    for _ in 0..<100 {
+      if completeReadiness != nil { break }
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    let continuation = try XCTUnwrap(completeReadiness)
+    XCTAssertEqual(model.serviceConnection, .connecting)
+    XCTAssertEqual(model.serviceStatus, "登録済み・接続確認中")
+    XCTAssertFalse(model.serviceReady)
+    XCTAssertTrue(fixture.methods.isEmpty)
+    model.reload()
+    model.register()
+    model.unregister()
+    continuation.resume()
+    try await waitForStatus(model)
+    XCTAssertTrue(model.serviceReady)
+    XCTAssertEqual(model.serviceStatus, "稼働中")
+    XCTAssertEqual(fixture.methods, ["status"])
+  }
+
+  @MainActor
+  func test起動確認失敗後は状態更新で再確認する() async throws {
+    let fixture = SettingsManagementFixture()
+    var attempts = 0
+    let model = GatewaySettingsModel(
+      perform: { try fixture.perform($0, params: $1) }, status: { .enabled },
+      readiness: {
+        attempts += 1
+        if attempts == 1 { throw GatewayError.disconnected }
+      })
+    model.reload()
+    try await waitForStatus(model)
+    XCTAssertEqual(model.serviceConnection, .failed)
+    XCTAssertTrue(fixture.methods.isEmpty)
+    model.reload()
+    try await waitForStatus(model)
+    XCTAssertTrue(model.serviceReady)
+    XCTAssertEqual(attempts, 2)
+    XCTAssertEqual(fixture.methods, ["status"])
+  }
+
+  @MainActor
+  func test起動確認中に許可待ちになったら失敗表示へ変更しない() async throws {
+    let fixture = SettingsManagementFixture()
+    var current = GatewayServiceRegistrationStatus.enabled
+    let model = GatewaySettingsModel(
+      perform: { try fixture.perform($0, params: $1) }, status: { current },
+      readiness: { current = .requiresApproval })
+    model.reload()
+    try await waitForStatus(model)
+    XCTAssertFalse(model.serviceReady)
+    XCTAssertEqual(model.serviceConnection, .unconfirmed)
+    XCTAssertEqual(model.serviceStatus, "システム設定で許可が必要です")
+    XCTAssertFalse(model.messageIsError)
+    XCTAssertTrue(fixture.methods.isEmpty)
+  }
+
+  @MainActor
   private func waitForStatus(_ model: GatewaySettingsModel) async throws {
     for _ in 0..<100 {
       if !model.busy.contains("status") { return }

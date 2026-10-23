@@ -23,6 +23,11 @@ public actor ManagementClient {
   public func usageDisplaySettings() async throws -> UsageDisplaySettings {
     try await perform("usageDisplay.settings").decode()
   }
+  public func health() async throws {
+    // 起動確認では失敗した接続を再利用せず、処理中の要求がある接続は維持します。
+    if pending.isEmpty { invalidated(epoch) }
+    _ = try await perform("health")
+  }
   public func perform(_ method: String, params: JSONValue = .object([:])) async throws -> JSONValue
   {
     let connection = try connected()
@@ -38,8 +43,8 @@ public actor ManagementClient {
       }
       pending[id] = Pending(continuation: continuation, deadline: deadline)
       guard
-        let proxy = connection.remoteObjectProxyWithErrorHandler({ [weak self] _ in
-          Task { await self?.finish(id, error: .disconnected) }
+        let proxy = connection.remoteObjectProxyWithErrorHandler({ [weak self, token = epoch] _ in
+          Task { await self?.invalidated(token) }
         }) as? ManagementInterface
       else {
         finish(id, error: .disconnected)
