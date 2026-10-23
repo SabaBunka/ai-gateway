@@ -17,6 +17,7 @@ final class MenuBarDelegate: NSObject, NSApplicationDelegate {
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     NSApplication.shared.setActivationPolicy(.accessory)
+    NSApplication.shared.mainMenu = makeMenuBarMainMenu()
     signal(SIGTERM, SIG_IGN)
     let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
     source.setEventHandler { NSApplication.shared.terminate(nil) }
@@ -62,8 +63,9 @@ final class MenuBarDelegate: NSObject, NSApplicationDelegate {
   }
   private func render(_ snapshot: UsageDisplaySnapshot) {
     if item == nil { item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength) }
-    item?.button?.title = snapshot.title
-    item?.button?.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+    let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+    item?.button?.font = font
+    item?.button?.attributedTitle = UsageStatusTitle.attributed(snapshot.title, font: font)
     item?.button?.toolTip =
       "Codex利用枠の残量"
       + (snapshot.updatedAt.map { "・更新: \($0.formatted(date: .omitted, time: .standard))" }
@@ -144,6 +146,26 @@ final class MenuBarDelegate: NSObject, NSApplicationDelegate {
       }
     }
   }
+}
+
+@MainActor
+func makeMenuBarMainMenu() -> NSMenu {
+  let main = NSMenu()
+  let application = NSMenu(title: "AI Gateway Usage")
+  application.addItem(
+    withTitle: "使用量ヘルパーを隠す", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+  main.addItem(withTitle: "AI Gateway Usage", action: nil, keyEquivalent: "").submenu = application
+  let edit = NSMenu(title: "編集")
+  // 標準アクションをレスポンダチェーンへ送り、入力欄と選択可能なTextで共有します。
+  edit.addItem(withTitle: "切り取り", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+  edit.addItem(withTitle: "コピー", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+  edit.addItem(withTitle: "ペースト", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+  edit.addItem(.separator())
+  edit.addItem(withTitle: "すべてを選択", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+  let item = NSMenuItem(title: "編集", action: nil, keyEquivalent: "")
+  item.submenu = edit
+  main.addItem(item)
+  return main
 }
 
 @main

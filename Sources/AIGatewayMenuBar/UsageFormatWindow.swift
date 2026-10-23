@@ -63,9 +63,9 @@ final class UsageFormatModel: ObservableObject {
   }
 }
 
-/// フィールドエディタが編集中の文字列を所有し、変換中はモデルから書き戻しません。
+/// モデルのリセットを入力欄へ反映し、日本語の変換中は書き戻しません。
 struct UsageFormatTextField: NSViewRepresentable {
-  let model: UsageFormatModel
+  @ObservedObject var model: UsageFormatModel
 
   func makeCoordinator() -> Coordinator { Coordinator(model: model) }
   func makeNSView(context: Context) -> NSTextField {
@@ -78,7 +78,12 @@ struct UsageFormatTextField: NSViewRepresentable {
     return field
   }
   func updateNSView(_ field: NSTextField, context: Context) {
-    guard field.currentEditor() == nil, field.stringValue != model.text else { return }
+    if let editor = field.currentEditor() as? NSTextView {
+      guard !editor.hasMarkedText(), editor.string != model.text else { return }
+      editor.string = model.text
+      editor.setSelectedRange(NSRange(location: (model.text as NSString).length, length: 0))
+    }
+    guard field.stringValue != model.text else { return }
     field.stringValue = model.text
   }
 
@@ -109,12 +114,20 @@ struct UsageFormatView: View {
       Text("メニューバーの表示書式").font(.headline)
       UsageFormatTextField(model: model)
         .frame(height: 24)
-      Text("{5h}：5時間枠の残率（%付き）\n{week}：週間枠の残率（%付き）\n{warning}：更新失敗時の警告印。それ以外は空文字")
-      Text("未取得の残率は「—」、改行は空白として表示します。未定義のパラメータはそのまま表示します。空欄の場合はメニューを開けるよう「使用量」と表示します。")
-        .font(.caption).foregroundStyle(.secondary)
+      Text(
+        "{5h}：5時間枠の残率（%付き）\n{week}：週間枠の残率（%付き）\n{5h-reset}：5時間枠のリセット時刻（15:30）\n{w-reset}：週間枠のリセット日時（10/26 09:00）\n{w-reset-date}：週間枠のリセット日（10/26）\n{sf:名前}：SF Symbols（例：{sf:clock}）\n{warning}：更新失敗時の警告印。それ以外は空文字"
+      )
+      Text(
+        "時刻は端末のタイムゾーンで表示します。未取得の残率・リセット日時は「—」、改行は空白として表示します。未定義のパラメータや端末で利用できないシンボルはそのまま表示します。空欄の場合はメニューを開けるよう「使用量」と表示します。"
+      )
+      .font(.caption).foregroundStyle(.secondary)
       Text("アプリのデフォルト値").font(.headline)
       Text(UsageDisplayFormat.defaultValue)
         .font(.system(.body, design: .monospaced)).textSelection(.enabled)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(.separator))
       Button("デフォルトにリセット") {
         NSApplication.shared.keyWindow?.makeFirstResponder(nil)
         model.edit(UsageDisplayFormat.defaultValue)
@@ -133,7 +146,7 @@ struct UsageFormatView: View {
 @MainActor
 func makeUsageFormatWindow(model: UsageFormatModel) -> NSWindow {
   let window = NSWindow(
-    contentRect: NSRect(x: 0, y: 0, width: 520, height: 460),
+    contentRect: NSRect(x: 0, y: 0, width: 520, height: 560),
     styleMask: [.titled, .closable], backing: .buffered, defer: false)
   window.title = "使用量の表示書式"
   window.contentView = NSHostingView(rootView: UsageFormatView(model: model))

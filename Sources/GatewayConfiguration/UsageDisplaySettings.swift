@@ -7,5 +7,6 @@ public struct UsageDisplaySettings: Codable, Equatable, Sendable {
 }
 
 public enum UsageDisplayFormat {
-  public static let defaultValue = "残 5H{5h} 週{week}{warning}"
+  public static let defaultValue =
+    "{sf:clock}{5h}({5h-reset}) {sf:7.calendar}{week}({w-reset}){warning}"
 }
