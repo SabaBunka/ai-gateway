@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 import GatewayCore
 import GatewayManagement
+import GatewayNTP
 import GatewayProtocol
 
 final class ManagementListener: NSObject, NSXPCListenerDelegate, ManagementInterface {
@@ -11,7 +12,7 @@ final class ManagementListener: NSObject, NSXPCListenerDelegate, ManagementInter
   private let menuBar: Bool
   init(
     backend: LiveBackend, discovery: ProviderDiscovery, usageDisplay: UsageDisplayController,
-    menuBar: Bool = false
+    ntp: NTPServer? = nil, menuBar: Bool = false
   ) throws {
     self.menuBar = menuBar
     self.listener = NSXPCListener(
@@ -19,7 +20,7 @@ final class ManagementListener: NSObject, NSXPCListenerDelegate, ManagementInter
         ? GatewayManagementConstants.menuBarMachServiceName
         : GatewayManagementConstants.machServiceName)
     self.dispatcher = ManagementDispatcher(
-      backend: backend, discovery: discovery, usageDisplay: usageDisplay)
+      backend: backend, discovery: discovery, usageDisplay: usageDisplay, ntp: ntp)
     // バンドル全体の解決に依存せず、接続を許可するUI実行ファイルを窓口ごとに指定します。
     self.requirement = try GatewayCodeIdentity.requirement(
       for: GatewayCodeIdentity.applicationURL().appendingPathComponent(

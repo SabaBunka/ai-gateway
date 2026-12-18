@@ -59,6 +59,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>CFBundleVersion</key><string>1</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>LSMultipleInstancesProhibited</key><true/>
+<key>NSLocalNetworkUsageDescription</key><string>許可したLAN内の機器にNTPでMacの時刻を配信します。</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST

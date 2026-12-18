@@ -2,6 +2,7 @@ import Foundation
 import GatewayConfiguration
 import GatewayCore
 import GatewayManagement
+import GatewayNTP
 import GatewayProtocol
 
 /// 管理XPCの要求をCoreの操作へ変換します。外部ソケットからは利用しません。
@@ -9,6 +10,8 @@ struct ManagementDispatcher: Sendable {
   let backend: LiveBackend
   let discovery: ProviderDiscovery
   var usageDisplay: UsageDisplayController? = nil
+
+  var ntp: NTPServer? = nil
 
   func perform(_ method: String, params: JSONValue) async throws -> JSONValue {
     switch method {
@@ -26,6 +29,9 @@ struct ManagementDispatcher: Sendable {
       var snapshot = try await usageDisplay.snapshot()
       snapshot.format = try await backend.usageDisplayFormat()
       return try .encode(snapshot)
+    case "ntp.status":
+      guard let ntp else { throw GatewayError.disconnected }
+      return try .encode(ntp.snapshot())
     case "health": return .object(["protocolVersion": .number(Double(GatewayConstants.version))])
     case "status":
       let configuration = await backend.settingsSnapshot()
@@ -47,7 +53,9 @@ struct ManagementDispatcher: Sendable {
       ])
     case "settings.save":
       let value: GatewaySettings = try params.decode()
+      guard value.ntp?.isValid != false else { throw GatewayError.invalidParams }
       try await backend.saveSettings(value)
+      ntp?.apply(await backend.settingsSnapshot().ntp ?? NTPSettings())
     case "credentials.save":
       guard let provider = params["provider"].string, let key = params["apiKey"].string else {
         throw GatewayError.invalidParams

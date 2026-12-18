@@ -44,6 +44,10 @@ struct AIGatewayConsoleApp: App {
       #endif
     }
     .defaultSize(width: 650, height: 750)
+    Window("NTPサーバー", id: "ntp") {
+      NTPSettingsView(model: settingsModel)
+    }
+    .defaultSize(width: 480, height: 500)
     Window("使用可能モデル一覧", id: "models") {
       GatewayModelSettingsView(model: settingsModel)
     }

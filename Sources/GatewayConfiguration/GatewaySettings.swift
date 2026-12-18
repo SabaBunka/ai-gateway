@@ -8,6 +8,7 @@ public struct ProviderPreferences: Codable, Equatable, Sendable {
 }
 
 public struct GatewaySettings: Codable, Equatable, Sendable {
+  public var ntp: NTPSettings?
   public var codexPath = ""
   public var providers: [String: ProviderPreferences] = [:]
   public init() {}

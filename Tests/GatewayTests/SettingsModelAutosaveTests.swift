@@ -38,6 +38,24 @@ private final class SettingsManagementFixture {
 
 final class SettingsModelAutosaveTests: XCTestCase {
   @MainActor
+  func testNTP停止中でも許可アドレスを追加して保存できる() async throws {
+    let fixture = SettingsManagementFixture()
+    let model = GatewaySettingsModel(
+      perform: { try fixture.perform($0, params: $1) }, status: { .enabled })
+    model.reload()
+    try await waitForStatus(model)
+    XCTAssertTrue(model.serviceReady)
+    XCTAssertNil(model.addNTPAddress("192.168.1.220"))
+    XCTAssertNil(model.addNTPAddress(" １９２．１６８．１．２１　"))
+    XCTAssertNotNil(model.addNTPAddress(" 192.168.1.220\n"))
+    XCTAssertNotNil(model.addNTPAddress("192.168.1."))
+    let saved = await model.flushSettings()
+    XCTAssertTrue(saved)
+    XCTAssertEqual(fixture.settings.ntp?.allowedAddresses, ["192.168.1.220", "192.168.1.21"])
+    XCTAssertEqual(fixture.settings.ntp?.enabled, false)
+  }
+
+  @MainActor
   func testサービスの起動確認が終わるまで接続確認中を維持する() async throws {
     let fixture = SettingsManagementFixture()
     var completeReadiness: CheckedContinuation<Void, Error>?
