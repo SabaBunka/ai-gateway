@@ -5,14 +5,11 @@ import SwiftUI
 struct NTPSettingsView: View {
   @ObservedObject var model: GatewaySettingsModel
   @State private var input = ""
+  @State private var inputError: String?
   @State private var status: NTPStatus?
   @State private var unavailable = false
 
   private var settings: NTPSettings { model.settings.ntp ?? NTPSettings() }
-  private var address: String { input.trimmingCharacters(in: .whitespacesAndNewlines) }
-  private var valid: Bool {
-    NTPSettings.address(address) != nil && !settings.allowedAddresses.contains(address)
-  }
 
   var body: some View {
     Form {
@@ -56,11 +53,15 @@ struct NTPSettingsView: View {
           }
         }
         HStack {
-          TextField("例 192.168.1.100", text: $input).onSubmit(add)
-          Button("追加", action: add).disabled(!valid)
+          TextField("IPv4アドレス", text: $input, prompt: Text("例 192.168.1.100"))
+            .labelsHidden()
+            .textFieldStyle(.roundedBorder)
+            .onChange(of: input) { inputError = nil }
+            .onSubmit(add)
+          Button("追加", action: add).buttonStyle(.bordered)
         }
-        if !address.isEmpty && !valid {
-          Text("未登録のIPv4アドレスを入力してください。").foregroundStyle(.red)
+        if let inputError {
+          Text(inputError).foregroundStyle(.red)
         }
         if settings.allowedAddresses.isEmpty {
           Text("アドレスを追加するまで待ち受けを開始しません。")
@@ -88,9 +89,8 @@ struct NTPSettingsView: View {
   }
 
   private func add() {
-    guard valid else { return }
-    update { $0.allowedAddresses.append(address) }
-    input = ""
+    inputError = model.addNTPAddress(input)
+    if inputError == nil { input = "" }
   }
 
   private func update(_ change: (inout NTPSettings) -> Void) {

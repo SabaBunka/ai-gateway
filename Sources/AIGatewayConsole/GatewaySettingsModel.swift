@@ -23,6 +23,21 @@ final class GatewaySettingsModel: ObservableObject {
   @Published private(set) var usageDisplayError: String?
   @Published private(set) var usageDisplayLoaded = false
 
+  func addNTPAddress(_ input: String) -> String? {
+    let address = input.trimmingCharacters(in: .whitespacesAndNewlines)
+      .folding(options: .widthInsensitive, locale: nil)
+    guard NTPSettings.address(address) != nil else {
+      return "IPv4アドレスを入力してください（例 192.168.1.100）。"
+    }
+    var value = settings.ntp ?? NTPSettings()
+    guard !value.allowedAddresses.contains(address) else {
+      return "このIPv4アドレスはすでに登録されています。"
+    }
+    value.allowedAddresses.append(address)
+    settings.ntp = value
+    return nil
+  }
+
   func ntpStatus() async throws -> NTPStatus {
     try await perform("ntp.status").decode()
   }
