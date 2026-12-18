@@ -55,6 +55,30 @@ README.md の編集は、ユーザーから明示的に指示されていない�
 - 開発環境はmacOS 15以上・Swift 6.2以上。`Scripts/build-app.sh` で設定アプリ・サービスを同梱し、署名とLaunchAgent登録は実機で確認する。配布対象は非Sandboxアプリ。
 - サービス単独起動は `swift run AIGatewayService --foreground`。管理XPCを利用する設定アプリは署名済み `.app` から起動する。`--no-discovery`・`--verify-service`・`--restart-service` はdebugビルド限定。
 
-## コミット
+## Git コミット
 
-- コミットメッセージは日本語のConventional Commits形式。公開仕様・対応テストを同じコミットに含める。
+コミットは指示が無い限り行わない。
+コミットメッセージは日本語で、Conventional Commits の「type(scope): 説明」形式に従う。
+scope は省略可。破壊的変更には「type!:」または「type(scope)!:」を使用する。
+
+type は変更ファイルの種類ではなく、変更の目的で判断する。
+
+type:
+
+- feat: 新しい機能・振る舞いの追加
+- fix: 不具合修正
+- docs: ドキュメント変更
+- refactor: 動作を変えないコード改善
+- style: コード整形
+- ui: UI デザイン・見た目の変更
+- perf: 性能改善
+- test: テスト変更
+- build: ビルド・依存関係変更
+- ci: CI 設定変更
+- chore: 他に該当しない保守作業
+
+注意:
+
+- feat は機能追加のみ。既存コードの整理や typo 修正には使わない。
+- style はコード整形のみ。UI・CSS の見た目変更には使わない。
+- 複数の変更は主目的で分類し、独立した変更は可能な限り分割する。

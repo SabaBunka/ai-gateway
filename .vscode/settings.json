@@ -1,0 +1,7 @@
+{
+  "githubPullRequests.defaultMergeMethod": "squash",
+  "githubPullRequests.deleteBranchAfterMerge": true,
+  "githubPullRequests.postDone": "checkoutPullRequestBaseBranchAndPull",
+  "git.pruneOnFetch": true,
+  "git.autofetch": true
+}
