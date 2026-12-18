@@ -16,6 +16,7 @@ let package = Package(
   targets: [
     .target(name: "GatewayProtocol"),
     .target(name: "GatewayConfiguration"),
+    .target(name: "GatewayNTP", dependencies: ["GatewayConfiguration"]),
     .target(
       name: "GatewayTransport",
       dependencies: [
@@ -29,7 +30,7 @@ let package = Package(
     .target(name: "GatewayManagement", dependencies: ["GatewayProtocol", "GatewayConfiguration"]),
     .executableTarget(
       name: "AIGatewayService",
-      dependencies: ["GatewayCore", "GatewayManagement", "GatewayConfiguration"]),
+      dependencies: ["GatewayNTP", "GatewayCore", "GatewayManagement", "GatewayConfiguration"]),
     .executableTarget(
       name: "AIGatewayConsole",
       dependencies: ["GatewayProtocol", "GatewayManagement", "GatewayConfiguration"]),
@@ -40,7 +41,7 @@ let package = Package(
     .testTarget(
       name: "GatewayTests",
       dependencies: [
-        "GatewayCore", "GatewayClient", "GatewayManagement", "GatewayConfiguration",
+        "GatewayNTP", "GatewayCore", "GatewayClient", "GatewayManagement", "GatewayConfiguration",
         "AIGatewayConsole", "AIGatewayService", "AIGatewayMenuBar",
       ]),
   ]

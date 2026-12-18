@@ -48,6 +48,9 @@ struct GatewaySettingsView: View {
           Button("サービスを停止・解除") { model.unregister() }
             .disabled(model.busy.contains("status"))
         }
+        LabeledContent("LAN内の時刻同期") {
+          Button("NTPサーバー…") { openWindow(id: "ntp") }.disabled(!model.serviceReady)
+        }
         if let message = model.message {
           Label(
             message,

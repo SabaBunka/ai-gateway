@@ -1,13 +1,17 @@
 import Darwin
 import Foundation
+import GatewayConfiguration
 import GatewayCore
 import GatewayManagement
+import GatewayNTP
 import GatewayProtocol
 import GatewayTransport
 
 do {
   let settings = try GatewaySettingsStore()
   let backend = LiveBackend(settings: settings)
+  let ntp = NTPServer()
+  ntp.apply(await settings.snapshot().ntp ?? NTPSettings())
   let providerDiscovery = ProviderDiscovery()
   let helperURL =
     CommandLine.arguments.contains("--foreground")
@@ -19,7 +23,7 @@ do {
     CommandLine.arguments.contains("--foreground")
     ? nil
     : try ManagementListener(
-      backend: backend, discovery: providerDiscovery, usageDisplay: usageDisplay)
+      backend: backend, discovery: providerDiscovery, usageDisplay: usageDisplay, ntp: ntp)
   let menuBarManagement =
     helperURL == nil
     ? nil
@@ -45,6 +49,7 @@ do {
     return source
   }
   do { try await operation.value } catch is CancellationError {}
+  ntp.apply(NTPSettings())
   usageTask.cancel()
   await usageTask.value
   menuBarManagement?.stop()

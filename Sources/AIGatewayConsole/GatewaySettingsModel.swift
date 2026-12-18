@@ -13,7 +13,8 @@ final class GatewaySettingsModel: ObservableObject {
       let visibilityChanged =
         settings.providers.mapValues(\.modelVisibility)
         != oldValue.providers.mapValues(\.modelVisibility)
-      settingsSaver.schedule(settings, immediately: visibilityChanged)
+      settingsSaver.schedule(
+        settings, immediately: visibilityChanged || settings.ntp != oldValue.ntp)
     }
   }
   private var usageDisplayRevision = 0
@@ -21,6 +22,10 @@ final class GatewaySettingsModel: ObservableObject {
   @Published private(set) var usageDisplaySaving = false
   @Published private(set) var usageDisplayError: String?
   @Published private(set) var usageDisplayLoaded = false
+
+  func ntpStatus() async throws -> NTPStatus {
+    try await perform("ntp.status").decode()
+  }
 
   func observeUsageDisplay() async {
     while !Task.isCancelled {
